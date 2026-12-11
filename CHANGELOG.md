@@ -1,5 +1,19 @@
 # Cambios
 
+## 0.10.20
+
+- Home carga los iconos que necesita y acota la caché. Los cambios de paquetes
+  que llegan durante una consulta se aplican antes de guardar el escritorio.
+- Liquid Glass aplaza la primera compilación de cada panel hasta que se asienta
+  la transición. Mantiene la refracción durante el movimiento una vez disponible.
+- El desbloqueo espera el resultado de Android aunque Vitreo recupere el foco
+  antes. Home elimina la pausa inicial de la entrada radial y muestra los iconos
+  en reposo si la cuadrícula llega después del primer fotograma.
+- La galería de widgets reutiliza vistas previas más pequeñas. Cinco fondos de
+  Cyberpunk se empaquetan como WebP sin pérdida.
+- La release arranca el APK firmado en Android 12 y 15 y falla si Android registra
+  un ANR de Vitreo durante las comprobaciones.
+
 ## 0.10.19
 
 - Recupera la entrada radial al desbloquear directamente en Home. Los iconos

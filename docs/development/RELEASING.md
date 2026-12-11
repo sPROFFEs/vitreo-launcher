@@ -32,8 +32,8 @@ branch and use the normal pull-request checks.
 | verify | Exact-commit device evidence, package/version/permission checks, signature and SHA-256 |
 | publish | Revalidate assets, upload to a draft, verify GitHub upload digests, then publish stable |
 
-Debug application tests, optimized Preview smoke, three real HOME tests and two
-secure-keyguard tests run in isolated phases. Missing, skipped, truncated or
+Debug application tests, optimized Preview smoke, three real HOME tests, two
+secure-keyguard tests and a launch of the exact signed APK run in isolated phases. Missing, skipped, truncated or
 failed required evidence blocks publication. See [Testing](TESTING.md) for what
 these phases establish and their physical-device limits.
 
@@ -73,6 +73,5 @@ removed after the jobs that need it and is never sent to the emulators.
 
 Each public release includes build-info.json with identity, source commit,
 certificate, APK digest and executed device phases, plus SHA256SUMS and mapping.txt.
-Emulators execute Debug and optimized Preview; the signed Release is checked
-statically. Builds are not claimed bit-for-bit reproducible, and there is no
+Emulators execute Debug and optimized Preview. Release jobs also start the signed APK and verify its Home screen. The publish job matches the tested SHA-256 to the signed artifact. Builds are not claimed bit-for-bit reproducible, and there is no
 complete transitive-dependency SBOM or security audit.

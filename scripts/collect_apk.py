@@ -11,7 +11,7 @@ import shutil
 import subprocess
 from datetime import datetime, timezone
 from release_common import ROOT, read_version
-from release_validation import device_evidence, validate_assets
+from release_validation import device_evidence, require_signed_smoke, validate_assets
 from manifest_policy import validate_apk_updates, validate_apk_lock_activity, PERMISSIONS, validate_apk_services
 
 def command(*args: str) -> str:
@@ -29,6 +29,7 @@ def main() -> None:
     if len(candidates) != 1:
         raise RuntimeError(f"Expected exactly one {args.mode} APK, found {len(candidates)}.")
     apk = candidates[0]
+    apk_digest = hashlib.sha256(apk.read_bytes()).hexdigest()
     expected_id = "dev.vitreo.launcher" + (".preview" if args.mode == "preview" else "")
     badging = command(str(tools / "aapt"), "dump", "badging", str(apk))
     match = re.search(r"package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'", badging)
@@ -54,8 +55,7 @@ def main() -> None:
     revision = command("git", "-C", str(ROOT), "rev-parse", "HEAD").strip()
     evidence = device_evidence(args.device_reports, revision) if args.device_reports else []
     if args.mode == "release":
-        if not evidence:
-            raise RuntimeError("Release collection requires executed device test evidence.")
+        require_signed_smoke(evidence, apk_digest)
         # Match the APK signer to the private key selected by this job, not just any valid key.
         key = os.environ.get("VITREO_STORE_FILE")
         alias = os.environ.get("VITREO_KEY_ALIAS")
@@ -74,11 +74,11 @@ def main() -> None:
     (output / "signing-certificate.txt").write_text(certificate)
     info = {"app": "Vitreo", "versionName": version, "versionCode": code, "applicationId": expected_id,
         "buildType": args.mode, "commit": revision, "builtAtUtc": datetime.now(timezone.utc).isoformat(),
-        "minSdk": 31, "targetSdk": 35, "apk": name, "apkSize": apk.stat().st_size, "apkSha256": hashlib.sha256(apk.read_bytes()).hexdigest(),
+        "minSdk": 31, "targetSdk": 35, "apk": name, "apkSize": apk.stat().st_size, "apkSha256": apk_digest,
         "signingCertificateSha256": fingerprint.group(1).lower(), "requestedPermissions": requested,
         "physicalGrapheneOsTested": False, "instrumentationTestsInThisWorkflow": bool(evidence), "deviceTests": evidence,
         "deviceTestsBuildType": "debug", "optimizedSmokeBuildType": "preview",
-        "releaseApkExecutedOnDevice": False}
+        "releaseApkExecutedOnDevice": args.mode == "release"}
     (output / "build-info.json").write_text(json.dumps(info, indent=2) + "\n")
     mapping = ROOT / "app" / "build" / "outputs" / "mapping" / args.mode / "mapping.txt"
     if mapping.is_file(): shutil.copy2(mapping, output / "mapping.txt")

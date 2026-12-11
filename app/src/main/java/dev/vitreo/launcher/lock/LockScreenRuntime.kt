@@ -36,15 +36,17 @@ object LockScreenRuntime {
     private val style = MutableStateFlow(Appearance())
     val appearance = style.asStateFlow()
     private var receiver: BroadcastReceiver? = null
+    private var initialization: Job? = null
     private var cycle = 0
     private val wakeWindow = LockScreenWakeWindow()
     private var surface: WeakReference<LockScreenActivity>? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     fun initialize(context: Context) {
-        if (!context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("enabled", false)) return
+        if (receiver != null || initialization?.isActive == true || unavailableReason(context) != null ||
+            !context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("enabled", false)) return
         val token = cycle
-        scope.launch {
+        initialization = scope.launch {
             val options = withContext(Dispatchers.IO) { StateStore(context).load().state.appearance }
             if (cycle != token || !context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("enabled", false)) return@launch
             configure(options)
@@ -71,6 +73,7 @@ object LockScreenRuntime {
     fun setEnabled(context: Context, value: Boolean): String? {
         if (value) unavailableReason(context)?.let { return it }
         cycle++ // Invalidate any pending initialization or screen-off preparation.
+        initialization?.cancel()
         wakeWindow.cancel()
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("enabled", value) }
         if (value) register(context.applicationContext) else {

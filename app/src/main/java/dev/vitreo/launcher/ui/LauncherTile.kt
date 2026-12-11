@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
 import dev.vitreo.launcher.core.HomeEntry
+import dev.vitreo.launcher.data.AppCatalog
 import dev.vitreo.launcher.data.AppRecord
 import kotlinx.coroutines.launch
 import kotlin.math.sin
@@ -38,6 +39,20 @@ import kotlin.math.sin
 fun entryLabel(entry: HomeEntry, apps: Map<String, AppRecord>): String = when (entry) {
     is HomeEntry.Folder -> entry.title
     is HomeEntry.App -> apps[entry.id]?.label ?: entry.id.substringBefore('/').substringAfterLast('.')
+}
+
+internal val LocalAppCatalog = staticCompositionLocalOf<AppCatalog?> { null }
+
+@Composable
+private fun systemArtwork(app: AppRecord?): Pair<android.graphics.Bitmap, android.graphics.Bitmap?>? {
+    app ?: return null
+    if (app.icon != null) return app.icon to app.monochromeIcon
+    val catalog = LocalAppCatalog.current ?: return null
+    val artwork = remember(catalog, app) { mutableStateOf(catalog.cachedArtwork(app)) }
+    LaunchedEffect(catalog, app) {
+        if (artwork.value == null) artwork.value = catalog.loadArtwork(app)
+    }
+    return artwork.value
 }
 
 @Composable
@@ -76,6 +91,8 @@ fun EntryIcon(entry: HomeEntry, apps: Map<String, AppRecord>, size: Dp, modifier
             val bundled = if (cyber) cyberArtwork(themeKind ?: commonIconKind(app?.packageName.orEmpty())) else null
             val kind = themeKind ?: if (appearance.iosIcons) commonIconKind(app?.packageName.orEmpty()) else null
             val style = if (appearance.iosClassic) 0 else appearance.iconStyle
+            val artwork = if (external == null && (if (cyber) bundled == null else kind == null))
+                systemArtwork(app) else null
             if (external != null) {
                 Image(external.asImageBitmap(), null, Modifier.fillMaxSize().padding(if (cyber) size * .08f else 0.dp)
                     .testTag("external_icon:${entry.id}"), contentScale = ContentScale.Fit)
@@ -84,7 +101,7 @@ fun EntryIcon(entry: HomeEntry, apps: Map<String, AppRecord>, size: Dp, modifier
                     Image(painterResource(bundled), null, Modifier.fillMaxSize().padding(size * .08f)
                         .then(if (themeKind != null) Modifier.testTag("theme_icon:${entry.id}:$themeKind") else Modifier),
                         colorFilter = ColorFilter.tint(palette.cyan))
-                } else if (app?.icon != null) {
+                } else if (artwork != null) {
                     Canvas(Modifier.fillMaxSize()) {
                         val strokeW = 1.dp.toPx()
                         val tickLen = 6.dp.toPx()
@@ -95,7 +112,7 @@ fun EntryIcon(entry: HomeEntry, apps: Map<String, AppRecord>, size: Dp, modifier
                         drawLine(palette.info.copy(alpha = .65f), Offset(this.size.width - 2.dp.toPx() - tickLen, this.size.height - 2.dp.toPx()), Offset(this.size.width - 2.dp.toPx(), this.size.height - 2.dp.toPx()), strokeW)
                         drawLine(palette.info.copy(alpha = .65f), Offset(this.size.width - 2.dp.toPx(), this.size.height - 2.dp.toPx() - tickLen), Offset(this.size.width - 2.dp.toPx(), this.size.height - 2.dp.toPx()), strokeW)
                     }
-                    Image(app.icon.asImageBitmap(), null, Modifier.fillMaxSize().padding(size * .14f), contentScale = ContentScale.Fit)
+                    Image(artwork.first.asImageBitmap(), null, Modifier.fillMaxSize().padding(size * .14f), contentScale = ContentScale.Fit)
                 } else {
                     Icon(Icons.Outlined.Android, null, Modifier.align(Alignment.Center).size(size * .6f), tint = palette.cyan)
                 }
@@ -103,7 +120,7 @@ fun EntryIcon(entry: HomeEntry, apps: Map<String, AppRecord>, size: Dp, modifier
                 IosAppIcon(kind, style, Color(appearance.tintColor), Modifier.fillMaxSize()
                     .then(if (themeKind != null) Modifier.testTag("theme_icon:${entry.id}:$themeKind") else Modifier))
             } else {
-                val monochrome = app?.monochromeIcon?.takeIf { style != 0 }
+                val monochrome = artwork?.second?.takeIf { style != 0 }
                 if (monochrome != null) {
                     if (style == 3) GlassPanel(Modifier.fillMaxSize(), radius = size.value * .25f, tint = .08f) {}
                     else Box(Modifier.fillMaxSize().background(Color(0xff1e2229)))
@@ -111,7 +128,7 @@ fun EntryIcon(entry: HomeEntry, apps: Map<String, AppRecord>, size: Dp, modifier
                     Image(monochrome.asImageBitmap(), null, Modifier.fillMaxSize(), colorFilter = ColorFilter.tint(ink))
                 } else {
                     Box(Modifier.fillMaxSize().background(Color.White))
-                    val original = app?.icon
+                    val original = artwork?.first
                     if (original != null) Image(original.asImageBitmap(), null, Modifier.fillMaxSize())
                     else Icon(Icons.Outlined.Android, null, Modifier.size(size * .58f).align(Alignment.Center),
                         tint = Color(0xff7c8999))

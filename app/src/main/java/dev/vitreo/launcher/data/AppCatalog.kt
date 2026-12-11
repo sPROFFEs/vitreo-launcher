@@ -14,14 +14,17 @@ import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Process
 import android.os.Build
+import android.util.LruCache
 import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.Collator
 import java.util.Locale
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 
 data class AppRecord(val id: String, val label: String, val packageName: String, val icon: Bitmap?,
-    val category: Int = -1, val monochromeIcon: Bitmap? = null)
+    val category: Int = -1, val monochromeIcon: Bitmap? = null, val iconRevision: Long = 0)
 
 /** The adaptive foreground may be an opaque color plate. Only use the optional
  * Android monochrome layer for effects that tint the entire alpha mask. */
@@ -61,9 +64,17 @@ class AppCatalog(private val context: Context) {
     data class QueryStats(val launcherActivities: Int = 0, val intentActivities: Int = 0, val queryFailure: String = "none")
     @Volatile var queryStats = QueryStats()
         private set
-    private data class Artwork(val updated: Long, val iconResource: Int, val labelResource: Int,
-        val label: String, val record: AppRecord)
-    private val artwork = mutableMapOf<String, Artwork>()
+    private class Artwork(val updated: Long, val iconResource: Int, val labelResource: Int,
+        val record: AppRecord, val load: () -> Drawable)
+
+    @Volatile private var artwork = emptyMap<String, Artwork>()
+    private var nextRevision = 0L
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val iconDispatcher = Dispatchers.IO.limitedParallelism(2)
+    private val icons = object : LruCache<Long, Pair<Bitmap, Bitmap?>>(6 * 1024 * 1024) {
+        override fun sizeOf(key: Long, value: Pair<Bitmap, Bitmap?>): Int =
+            value.first.allocationByteCount + (value.second?.allocationByteCount ?: 0)
+    }
     private val dirtyPackages = ConcurrentLinkedQueue<String>()
     private val clearArtwork = AtomicBoolean(false)
     private var configuration: Configuration? = null
@@ -76,20 +87,15 @@ class AppCatalog(private val context: Context) {
 
     @Synchronized
     @Suppress("DEPRECATION")
-    fun load(priority: Set<String> = emptySet(), checkActive: () -> Unit = {},
-        onProgress: ((List<AppRecord>) -> Unit)? = null): List<AppRecord> {
-        if (clearArtwork.getAndSet(false)) artwork.clear()
+    fun load(checkActive: () -> Unit = {}): List<AppRecord> {
         val invalidated = mutableSetOf<String>()
         while (true) invalidated.add(dirtyPackages.poll() ?: break)
-        if (invalidated.isNotEmpty()) artwork.entries.removeAll { it.value.record.packageName in invalidated }
         val pm = context.packageManager
         val currentConfiguration = context.resources.configuration
-        if (configuration != currentConfiguration) {
-            artwork.clear(); configuration = Configuration(currentConfiguration)
-        }
+        val reset = clearArtwork.getAndSet(false) || configuration != currentConfiguration
+        val previous = if (reset) emptyMap() else artwork
         val collator = Collator.getInstance(Locale.ENGLISH)
         val packageUpdates = mutableMapOf<String, Long>()
-        val live = mutableSetOf<String>()
         // LauncherApps supplies Android's effective component state, including icon aliases
         // enabled at runtime (Telegram, for example). ActivityInfo.enabled only describes
         // the manifest default: filtering it a second time hides those enabled aliases.
@@ -101,12 +107,16 @@ class AppCatalog(private val context: Context) {
             Launchable(ComponentName(info.activityInfo.packageName, info.activityInfo.name), info.activityInfo,
                 { info.loadLabel(pm) }, { info.loadIcon(pm) })
         } }
-        if (native.isFailure && intents.isFailure) throw checkNotNull(native.exceptionOrNull())
+        if (native.isFailure && intents.isFailure) {
+            dirtyPackages.addAll(invalidated)
+            if (reset) clearArtwork.set(true)
+            throw checkNotNull(native.exceptionOrNull())
+        }
         queryStats = QueryStats(native.getOrNull()?.size ?: 0, intents.getOrNull()?.size ?: 0,
             listOfNotNull(native.exceptionOrNull(), intents.exceptionOrNull()).joinToString { it.javaClass.simpleName }.ifEmpty { "none" })
         // Union the two public launcher queries. A vendor-specific omission or one
         // failed service must not silently discard otherwise launchable activities.
-        val pending = linkedMapOf<String, Pair<Launchable, Long>>()
+        val next = mutableMapOf<String, Artwork>()
         val records = (native.getOrDefault(emptyList()) + intents.getOrDefault(emptyList())).asSequence()
             .distinctBy { it.component }
             .filter { it.activity.exported && it.component.packageName != context.packageName }
@@ -114,40 +124,42 @@ class AppCatalog(private val context: Context) {
                 checkActive()
                 val component = info.component
                 val id = component.flattenToString()
-                live.add(id)
                 val updated = packageUpdates.getOrPut(component.packageName) {
                     runCatching { pm.getPackageInfo(component.packageName, 0).lastUpdateTime }.getOrDefault(-1L)
                 }
                 val label = runCatching { info.label().toString().trim() }.getOrDefault("")
                     .ifBlank { component.packageName }
                 val activity = info.activity
-                artwork[id]?.takeIf { it.updated == updated && it.iconResource == activity.iconResource &&
-                    it.labelResource == activity.labelRes && it.label == label }?.record
-                    ?: AppRecord(id, label, component.packageName, null, activity.applicationInfo.category).also {
-                        pending[id] = info to updated
-                    }
+                val source = previous[id]?.takeIf {
+                    component.packageName !in invalidated && it.updated == updated &&
+                        it.iconResource == activity.iconResource && it.labelResource == activity.labelRes &&
+                        it.record.label == label && it.record.category == activity.applicationInfo.category
+                } ?: Artwork(updated, activity.iconResource, activity.labelRes,
+                    AppRecord(id, label, component.packageName, null, activity.applicationInfo.category,
+                        iconRevision = ++nextRevision), info.icon)
+                next[id] = source
+                source.record
             }.toList().sortedWith { a, b ->
                 collator.compare(a.label, b.label).takeIf { it != 0 } ?: a.id.compareTo(b.id)
-            }.toMutableList()
-        // Publish membership/labels before rasterizing every installed icon. Home and Dock
-        // artwork is rendered first, then bounded batches; order remains alphabetical.
-        onProgress?.invoke(records.toList())
-        val positions = records.withIndex().associate { it.value.id to it.index }
-        val work = pending.entries.sortedBy { if (it.key in priority) 0 else 1 }
-        val priorityCount = work.count { it.key in priority }
-        work.forEachIndexed { index, (id, item) ->
-            checkActive()
-            val (info, updated) = item
-            val images = runCatching { rasterizeAppIcon(info.icon()) }.getOrNull()
-            val position = positions.getValue(id)
-            val record = records[position].copy(icon = images?.first, monochromeIcon = images?.second)
-            records[position] = record
-            artwork[id] = Artwork(updated, info.activity.iconResource, info.activity.labelRes, record.label, record)
-            if (onProgress != null && (index + 1 == priorityCount || (index + 1) % 32 == 0))
-                onProgress(records.toList())
+            }
+        checkActive()
+        artwork = next
+        configuration = Configuration(currentConfiguration)
+        return records
+    }
+
+    internal fun cachedArtwork(record: AppRecord): Pair<Bitmap, Bitmap?>? = icons.get(record.iconRevision)
+
+    internal suspend fun loadArtwork(record: AppRecord): Pair<Bitmap, Bitmap?>? {
+        val source = artwork[record.id]?.takeIf { it.record === record } ?: return null
+        return withContext(iconDispatcher) {
+            synchronized(source) {
+                cachedArtwork(record) ?: runCatching { rasterizeAppIcon(source.load()) }.getOrNull()?.also {
+                    // An updated package has its own cache key. Keep live Compose bitmaps valid.
+                    icons.put(record.iconRevision, it)
+                }
+            }
         }
-        artwork.keys.retainAll(live)
-        return records.toList()
     }
 
     /** Confirm removal separately from a missing launcher activity. */

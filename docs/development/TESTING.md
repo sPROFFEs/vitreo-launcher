@@ -31,8 +31,10 @@ to both emulators; no Gradle build is repeated inside them.
 | Secure lock | Two isolated tests with disposable credentials, Android authentication and cleanup |
 
 Missing/skipped/truncated required results or failures block publication. The
-signed Release is checked for identity, permissions, signature and digest; these
-phases execute Debug and optimized Preview, not the signed APK itself.
+signed Release workflow checks identity, permissions and signature. It also
+launches the signed APK on both emulators, checks Home and matches the tested
+digest to the published asset. Debug and optimized Preview cover the wider suite.
+Each phase saves the Android event log and fails on a Vitreo ANR.
 
 For a **disposable emulator only**, after building the APKs:
 

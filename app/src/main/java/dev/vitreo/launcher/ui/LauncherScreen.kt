@@ -759,12 +759,24 @@ fun LauncherScreen(model: LauncherViewModel, homeSerial: Int, appReturnSerial: I
     val glassMotion = remember(pager, arrivalProgress) { derivedStateOf {
         listOf(pager.currentPage + pager.currentPageOffsetFraction, dockVisibility.value, departure.value, arrivalProgress.value)
     } }
+    val glassShaderReady = rememberGlassShaderReadiness {
+        val reveal = surfaceProgress.floatValue
+        homeResumed && !launching && !pager.isScrollInProgress && arrivalProgress.value >= 1f &&
+            (reveal <= .001f || reveal >= .999f)
+    }
+    val workspaceBlur = remember(density.density) {
+        List(12) { index ->
+            val radius = with(density) { 20.dp.toPx() } * (index + 1) / 12
+            BlurEffect(radius, radius, TileMode.Clamp)
+        }
+    }
+    androidx.activity.compose.ReportDrawnWhen { ui.ready && viewport.width > 1f && background != null }
     // Panels sit over an already shaded backdrop. Keep their samples in that
     // exposure family instead of showing the undimmed wallpaper through them.
     val controlMaterial = appearance.copy(frost = maxOf(.88f, appearance.frost),
         wallpaperDim = if (appearance.themePreset == 1) appearance.wallpaperDim
             else 1f - (1f - appearance.wallpaperDim) * .65f)
-    CompositionLocalProvider(LocalCyberPhase provides cyberPhase, LocalGlass provides GlassEnvironment(frame, viewport, appearance, glassMotion),
+    CompositionLocalProvider(LocalAppCatalog provides model.catalog, LocalCyberPhase provides cyberPhase, LocalGlass provides GlassEnvironment(frame, viewport, appearance, glassMotion, glassShaderReady),
         LocalCyberPalette provides palette, LocalHomeClock provides now,
         LocalGlassContentColor provides wallpaperText, LocalIconPacks provides PackEnvironment(model.iconPacks, ui.iconRevision),
         LocalHomeArrival provides HomeArrivalEnvironment(arrivalProgress, viewport.width, viewport.height,
@@ -806,8 +818,8 @@ fun LauncherScreen(model: LauncherViewModel, homeSerial: Int, appReturnSerial: I
                     // Read the animation in the drawing phase. Rebuilding the entire
                     // workspace for every blur frame causes avoidable layout/recomposition.
                     alpha = if (opaqueScreen && surfaceProgress.floatValue >= .999f) 0f else 1f
-                    val blurRadius = if (appearance.reducedEffects || opaqueScreen) 0f else maxOf(surfaceProgress.floatValue, menuBlur.value) * 20.dp.toPx()
-                    renderEffect = if (blurRadius > .05f) BlurEffect(blurRadius, blurRadius, TileMode.Clamp) else null
+                    val blur = if (appearance.reducedEffects || opaqueScreen) 0f else maxOf(surfaceProgress.floatValue, menuBlur.value)
+                    renderEffect = workspaceBlur.getOrNull((blur * workspaceBlur.size).roundToInt() - 1)
                 }) {
                 Box(Modifier.fillMaxSize().testTag("home_workspace")
                     .pointerInput(onHomePage, modalPresent) {

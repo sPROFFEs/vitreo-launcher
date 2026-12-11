@@ -42,6 +42,9 @@ class GlassRenderer(private val context: Context) {
     private var fallbackSharp: BitmapShader? = null
     private var runtime: Shader? = null
     private var shaderFailed = false
+    private var shaderWidth = 0f
+    private var shaderHeight = 0f
+    private var inputChanged = true
     private val matrix = Matrix()
     private val bounds = RectF()
     private var borderWidth = 0
@@ -52,6 +55,7 @@ class GlassRenderer(private val context: Context) {
         regular: Boolean = false, touchX: Float = .5f, touchY: Float = .5f, pressed: Float = 0f, foregroundDark: Boolean = false) {
         if (this.frame !== frame) {
             this.frame = frame
+            inputChanged = true
             sharp = frame?.let { texture(it.sharp) }
             frosted = frame?.let { texture(it.frosted) }
             fallbackSharp = frame?.let { BitmapShader(it.sharp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
@@ -75,7 +79,7 @@ class GlassRenderer(private val context: Context) {
         shader.setLocalMatrix(matrix)
     }
 
-    fun draw(canvas: Canvas, width: Int, height: Int, screenX: Float, screenY: Float) {
+    fun draw(canvas: Canvas, width: Int, height: Int, screenX: Float, screenY: Float, allowNewShader: Boolean = true) {
         if (width <= 0 || height <= 0) return
         val density = context.resources.displayMetrics.density
         val radius = min(radiusDp * density, min(width, height) * .5f)
@@ -102,11 +106,19 @@ class GlassRenderer(private val context: Context) {
         val x = screenX - viewport.screenX
         val y = screenY - viewport.screenY
         var usedAgsl = false
-        if (Build.VERSION.SDK_INT >= 33 && canvas.isHardwareAccelerated && !appearance.reducedEffects && !classic && !shaderFailed) {
+        if (Build.VERSION.SDK_INT >= 33 && canvas.isHardwareAccelerated && !appearance.reducedEffects && !classic &&
+            !shaderFailed && (runtime != null || allowNewShader)) {
             try {
-                if (runtime == null) runtime = Agsl.create(context)
-                align(sharp!!, f.sharp); align(frosted!!, f.frosted)
-                Agsl.configure(runtime!!, sharp!!, frosted!!, width.toFloat(), height.toFloat(), x, y, radius,
+                val shader = runtime ?: Agsl.create(context).also { runtime = it }
+                if (inputChanged || viewport.width != shaderWidth || viewport.height != shaderHeight) {
+                    align(sharp!!, f.sharp)
+                    align(frosted!!, f.frosted)
+                    Agsl.inputs(shader, sharp!!, frosted!!)
+                    shaderWidth = viewport.width
+                    shaderHeight = viewport.height
+                    inputChanged = false
+                }
+                Agsl.configure(shader, width.toFloat(), height.toFloat(), x, y, radius,
                     appearance.refraction * if (regular) .85f else 1f,
                     if (regular) max(.72f, appearance.frost) else appearance.frost, opacity, materialDark,
                     touchX, touchY, pressed, density, appearance.wallpaperDim)
@@ -175,11 +187,16 @@ private object Agsl {
         val code = source ?: context.assets.open("glass.agsl").bufferedReader().use { it.readText() }.also { source = it }
         return RuntimeShader(code)
     }
-    fun configure(shader: Shader, sharp: Shader, frosted: Shader, width: Float, height: Float,
+    fun inputs(shader: Shader, sharp: Shader, frosted: Shader) {
+        val runtime = shader as RuntimeShader
+        runtime.setInputShader("wallpaper", sharp)
+        runtime.setInputShader("frosted", frosted)
+    }
+
+    fun configure(shader: Shader, width: Float, height: Float,
                   x: Float, y: Float, radius: Float, strength: Float, frost: Float, tint: Float, dark: Boolean,
                   touchX: Float, touchY: Float, pressed: Float, density: Float, dim: Float) {
         val s = shader as RuntimeShader
-        s.setInputShader("wallpaper", sharp); s.setInputShader("frosted", frosted)
         s.setFloatUniform("resolution", width, height); s.setFloatUniform("origin", x, y)
         s.setFloatUniform("radius", radius); s.setFloatUniform("strength", strength)
         s.setFloatUniform("frostAmount", frost); s.setFloatUniform("tint", tint)

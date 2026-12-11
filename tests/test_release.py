@@ -92,6 +92,8 @@ class PublishTests(unittest.TestCase):
         for name in (self.info["apk"], "signing-certificate.txt"):
             (self.dist/name).write_text("fake fixture, not an APK")
         self.info["apkSha256"] = hashlib.sha256((self.dist/self.info["apk"]).read_bytes()).hexdigest()
+        for result in self.info["deviceTests"]:
+            result["signedReleaseApkSha256"] = self.info["apkSha256"]
         self.rehash()
     def rehash(self):
         (self.dist / "build-info.json").write_text(json.dumps(self.info))

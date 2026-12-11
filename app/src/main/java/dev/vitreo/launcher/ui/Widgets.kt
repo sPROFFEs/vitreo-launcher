@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -51,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.vitreo.launcher.data.WidgetController
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -398,15 +401,20 @@ fun WidgetGallery(controller: WidgetController, showHomeWidgets: Boolean, onTogg
     initialHomePage: Int? = 0, appearance: dev.vitreo.launcher.core.Appearance? = null,
     onAppearance: ((dev.vitreo.launcher.core.Appearance) -> Unit)? = null, onEditBuiltin: ((String) -> Unit)? = null) {
     val context = LocalContext.current
-    val providers = remember { controller.providers() }
+    val providers by produceState<List<Pair<AppWidgetProviderInfo, String>>?>(null, controller) {
+        value = withContext(Dispatchers.IO) { controller.providers().map { it to it.loadLabel(context.packageManager) } }
+    }
+    val configuration = LocalConfiguration.current
+    val previewCache = remember(configuration, providers) { WidgetPreviewCache() }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     var query by remember { mutableStateOf("") }
     var destinationHome by remember { mutableStateOf(initialHomePage != null) }
     var size by remember { mutableIntStateOf(0) }
-    val filtered = remember(providers, query) { providers.filter {
-        dev.vitreo.launcher.core.searchKey(query) in dev.vitreo.launcher.core.searchKey(it.loadLabel(context.packageManager))
-    } }
+    val filtered = remember(providers, query) {
+        val search = dev.vitreo.launcher.core.searchKey(query)
+        providers.orEmpty().filter { (_, label) -> search in dev.vitreo.launcher.core.searchKey(label) }
+    }
     fun finish(id: Int, accepted: Boolean) {
         if (controller.finishAdd(id, accepted)) onClose()
     }
@@ -470,10 +478,10 @@ fun WidgetGallery(controller: WidgetController, showHomeWidgets: Boolean, onTogg
                 if (controller.ids.size >= 8) Text("You have 8 widgets. Remove one to add another.", fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp))
             }
-            items(filtered, key = { it.provider.flattenToString() }) { info ->
+            items(filtered, key = { it.first.provider.flattenToString() }) { (info, label) ->
                 IosGroup {
-                    WidgetPreview(info)
-                    IosRow(info.loadLabel(context.packageManager), "Add", enabled = controller.ids.size < 8 && controller.pendingId < 0) {
+                    WidgetPreview(info, previewCache)
+                    IosRow(label, "Add", enabled = controller.ids.size < 8 && controller.pendingId < 0) {
                         try {
                             val id = controller.beginAdd(if (destinationHome) initialHomePage ?: 0 else null,
                                 columns = if (size == 0) 2 else 4, rows = if (size == 2) 4 else 2) ?: return@IosRow
@@ -488,8 +496,8 @@ fun WidgetGallery(controller: WidgetController, showHomeWidgets: Boolean, onTogg
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 17.dp, bottom = 14.dp))
                 }
             }
-            if (filtered.isEmpty() && providers.isNotEmpty()) item { Text("No matching widgets", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(15.dp)) }
-            if (providers.isEmpty()) item { Text("Widgets from your installed apps will appear here.",
+            if (filtered.isEmpty() && !providers.isNullOrEmpty()) item { Text("No matching widgets", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(15.dp)) }
+            if (providers?.isEmpty() == true) item { Text("Widgets from your installed apps will appear here.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(15.dp)) }
             item { Spacer(Modifier.height(24.dp)) }
         }

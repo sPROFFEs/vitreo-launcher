@@ -49,11 +49,22 @@ class HomeUnlockMotionTest {
         val motion = HomeUnlockMotion()
         motion.sleep(keyguardLocked = true)
         motion.visibleFrame(100)
-        motion.visibleFrame(230)
-        motion.restoreIfOverdue(521)
+        motion.visibleFrame(170)
+        motion.restoreIfOverdue(219)
+        assertTrue(motion.holdingIcons)
+        motion.restoreIfOverdue(220)
         assertEquals(1f, motion.progress.value, 0f)
         assertNull(motion.beginReveal(600))
         assertEquals(0, motion.serial)
+    }
+
+    @Test fun anotherSleepClearsThePreviousVisibleDeadline() {
+        val motion = HomeUnlockMotion()
+        motion.sleep(keyguardLocked = true)
+        motion.visibleFrame(100)
+        motion.sleep(keyguardLocked = true)
+        motion.restoreIfOverdue(1_000)
+        assertEquals(1, motion.beginReveal(1_010))
     }
 
     @Test fun anAnimatorWithNoFramesStillRestoresTheWorkspace() {

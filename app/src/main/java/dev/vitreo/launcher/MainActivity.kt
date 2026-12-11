@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
     private val roleRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         defaultHome = isDefaultHome()
         if (!defaultHome) model.homeUnlock.leaveHome()
+        else dev.vitreo.launcher.lock.LockScreenRuntime.initialize(applicationContext)
         model.homeRole(defaultHome)
     }
 
@@ -117,6 +118,7 @@ class MainActivity : ComponentActivity() {
         dev.vitreo.launcher.island.NotificationIsland.refresh()
         if (leftForApp) { leftForApp = false; appReturnSerial++ }
         defaultHome = isDefaultHome()
+        if (defaultHome) dev.vitreo.launcher.lock.LockScreenRuntime.initialize(applicationContext)
         revealAfterUnlock()
         model.homeRole(defaultHome)
         model.refreshIfStale()
@@ -146,9 +148,6 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) revealAfterUnlock(focusGained = true)
-        if (hasFocus && defaultHome && model.systemBackgroundVisible.value) runCatching {
-            android.app.WallpaperManager.getInstance(this).setWallpaperOffsets(window.decorView.windowToken, .5f, .5f)
-        }
     }
     private fun revealAfterUnlock(drawing: Boolean = false, focusGained: Boolean = false) {
         val motion = model.homeUnlock
@@ -172,10 +171,14 @@ class MainActivity : ComponentActivity() {
             val uncovered = !locked && (drawingVisibleHome || focused)
             if (!locked && !uncovered && window.decorView.windowVisibility == View.VISIBLE)
                 window.decorView.postInvalidateOnAnimation()
-            if (uncovered || focusGained) {
-                if (uncovered && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && motion.sceneReady) {
-                    if (ValueAnimator.areAnimatorsEnabled()) motion.beginReveal(now)?.let(::animateHomeArrival)
-                    else motion.leaveHome()
+            if (uncovered) {
+                val resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                if (motion.sceneReady && (resumed || drawingVisibleHome) && ValueAnimator.areAnimatorsEnabled()) {
+                    motion.beginReveal(now)?.let(::animateHomeArrival)
+                } else if (drawingVisibleHome && resumed) {
+                    // Once the first resumed frame is exposed, late content belongs in
+                    // its resting position. Do not start a second visible transition.
+                    motion.leaveHome()
                 }
                 motion.visibleFrame(now)
             }
@@ -198,7 +201,6 @@ class MainActivity : ComponentActivity() {
         homeArrivalAnimator?.cancel()
         homeArrivalAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 440
-            startDelay = 32
             interpolator = LinearInterpolator()
             addUpdateListener { motion.renderFrame(serial, it.animatedFraction) }
             doOnEnd {

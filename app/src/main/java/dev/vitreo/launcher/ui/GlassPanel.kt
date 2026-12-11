@@ -29,8 +29,28 @@ import dev.vitreo.launcher.core.Appearance
 import dev.vitreo.launcher.graphics.GlassRenderer
 import dev.vitreo.launcher.graphics.Viewport
 import dev.vitreo.launcher.graphics.WallpaperFrame
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
-data class GlassEnvironment(val frame: WallpaperFrame?, val viewport: Viewport, val appearance: Appearance, val motion: State<*>? = null)
+data class GlassEnvironment(val frame: WallpaperFrame?, val viewport: Viewport, val appearance: Appearance,
+    val motion: State<*>? = null, val shaderReady: State<Boolean>? = null)
+
+@Composable
+internal fun rememberGlassShaderReadiness(isSettled: () -> Boolean): State<Boolean> {
+    val latest by rememberUpdatedState(isSettled)
+    val ready = remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { latest() }.collectLatest { settled ->
+            ready.value = false
+            if (settled) {
+                withFrameNanos { }
+                delay(120)
+                if (latest()) ready.value = true
+            }
+        }
+    }
+    return ready
+}
 val LocalGlass = staticCompositionLocalOf { GlassEnvironment(null, Viewport(), Appearance()) }
 enum class GlassMaterial { Clear, Regular }
 val LocalGlassContentColor = staticCompositionLocalOf { Color.White }
@@ -92,7 +112,10 @@ fun GlassPanel(modifier: Modifier = Modifier, radius: Float = 28f, tint: Float =
             val position = coordinates?.takeIf { it.isAttached }?.positionOnScreen() ?: layoutPosition
             renderer.configure(glass.frame, glass.viewport, glass.appearance, visualRadius, tint,
                 material == GlassMaterial.Regular, touch.x, touch.y, light.value, foregroundDark = color.luminance() < .4f)
-            drawIntoCanvas { renderer.draw(it.nativeCanvas, size.width.toInt(), size.height.toInt(), position.x, position.y) }
+            drawIntoCanvas {
+                renderer.draw(it.nativeCanvas, size.width.toInt(), size.height.toInt(), position.x, position.y,
+                    allowNewShader = glass.shaderReady?.value != false)
+            }
         }
         CompositionLocalProvider(LocalGlassContentColor provides color, LocalContentColor provides color) { content() }
     }

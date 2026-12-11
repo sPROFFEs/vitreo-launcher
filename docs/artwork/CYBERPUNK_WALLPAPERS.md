@@ -2,17 +2,15 @@
 
 ## Maintainer-supplied additions (0.6.1)
 
-The maintainer supplied these three portrait PNGs for inclusion. They are bundled
-byte for byte, without image edits, and are available in Themes & Icons, Wallpaper
-and the independent Lock Screen wallpaper selector. Existing palette IDs are
+The maintainer supplied these three portrait PNGs for inclusion. They are available in Themes & Icons, Wallpaper and the independent Lock Screen wallpaper selector. Existing palette IDs are
 unchanged; the new entries append IDs 6–8. The five original images and later
 Edgerunners additions are pinned in `wallpapers.sha256`.
 
 | Wallpaper | Supplied filename | APK resource |
 | --- | --- | --- |
-| Neural Pearl | `file_0000000033ec8211bc10eb93c9913f5a.png` | `wallpaper_neural_pearl.png` |
-| Neural Carbon | `file_0000000027388243ba0bddbbcd19051a.png` | `wallpaper_neural_carbon.png` |
-| Neural Crimson | `file_0000000065fc81f4a9a6e2d72adb58f0.png` | `wallpaper_neural_crimson.png` |
+| Neural Pearl | `file_0000000033ec8211bc10eb93c9913f5a.png` | `wallpaper_neural_pearl.webp` |
+| Neural Carbon | `file_0000000027388243ba0bddbbcd19051a.png` | `wallpaper_neural_carbon.webp` |
+| Neural Crimson | `file_0000000065fc81f4a9a6e2d72adb58f0.png` | `wallpaper_neural_crimson.webp` |
 
 ## Generated originals (0.5.3)
 
@@ -20,10 +18,10 @@ Created for Vitreo 0.5.3 on 2026-10-18 with the built-in imagegen tool. Both ima
 
 | Wallpaper | APK resource |
 | --- | --- |
-| Neon Rider | `app/src/main/res/drawable-nodpi/wallpaper_neon_rider.png` |
-| Digital Dusk | `app/src/main/res/drawable-nodpi/wallpaper_digital_dusk.png` |
+| Neon Rider | `app/src/main/res/drawable-nodpi/wallpaper_neon_rider.webp` |
+| Digital Dusk | `app/src/main/res/drawable-nodpi/wallpaper_digital_dusk.webp` |
 
-Files are the generated PNGs without image edits. Android crops them to cover the viewport. SHA-256 hashes are in `wallpapers.sha256`.
+Starting in 0.10.20 the five wallpapers are packaged as lossless WebP. The decoded RGBA pixels match the original PNGs. Android crops the image to cover the viewport. The bundled files are pinned in `wallpapers.sha256`.
 
 The user's [motorcycle reference](https://motionbgs.com/mobile/cyberpunk-2077-bike), [night-city reference](https://motionbgs.com/mobile/lucy-digital-shadows), and [animation reference](https://iconscout.com/lottie-animation-pack/cyberpunk-essentials-extras-animation-pack_440694) informed the direction. No redistribution grant for those files was established; none are bundled. Ambient rain, light drift, scanner and HUD edge effects are original Compose drawing code, without Lottie, video downloads or network requests. They run only in the opt-in Immersive experience while visible, resumed and focused, and stop for Reduce Motion or Battery Saver. Android uses the same static wallpaper poster during task changes; this is not an Android live-wallpaper service.
 

@@ -2,6 +2,7 @@
 """Run only on a disposable emulator. Records actual results, never assumed success."""
 from __future__ import annotations
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -23,6 +24,40 @@ def adb(*args: str) -> str:
     if result.returncode:
         raise RuntimeError(f"adb {args}: {result.stderr or result.stdout}")
     return result.stdout
+
+def check_anrs(directory: Path, phase: str, package: str) -> None:
+    events = adb("logcat", "-b", "events", "-d")
+    (directory / f"{phase}-events.txt").write_text(events)
+    pattern = rf"\bam_anr\s*:\s*\[\d+,\s*\d+,\s*{re.escape(package)}(?=[:,])"
+    if re.search(pattern, events):
+        raise RuntimeError(f"Android reported an ANR in {package} during {phase}.")
+
+def smoke_signed_release(directory: Path, apk: Path) -> str:
+    package = "dev.vitreo.launcher"
+    component = package + "/dev.vitreo.launcher.MainActivity"
+    adb("install", "-r", str(apk))
+    adb("shell", "cmd", "package", "set-home-activity", component)
+    adb("logcat", "-b", "main", "-b", "system", "-b", "crash", "-b", "events", "-c")
+    started = adb("shell", "am", "start", "-W", "-n", component)
+    (directory / "signed-start.txt").write_text(started)
+    if "Status: ok" not in started or "Error:" in started:
+        raise RuntimeError("The signed Release APK failed to start.")
+    pid = adb("shell", "pidof", package).strip()
+    if not pid:
+        raise RuntimeError("The signed launcher exited during startup.")
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    until = time.monotonic() + 20
+    while True:
+        root = read_ui(directory, "signed-home")
+        if any(node.get("package") == package and node.get("text") == "Search" for node in root.iter("node")):
+            break
+        if time.monotonic() >= until:
+            raise RuntimeError("The signed launcher never displayed Home.")
+        time.sleep(.3)
+    check_anrs(directory, "signed-home", package)
+    if adb("shell", "pidof", package).strip() != pid:
+        raise RuntimeError("The signed launcher process restarted unexpectedly.")
+    return hashlib.sha256(apk.read_bytes()).hexdigest()
 
 def passed_tests(directory: Path) -> int:
     suites = []
@@ -177,7 +212,7 @@ def run_instrumentation(system_home: bool = False, system_lock: bool = False) ->
     reports.mkdir(parents=True, exist_ok=True)
     name = "system-lock" if system_lock else "system-home" if system_home else "instrumentation"
     selected = SYSTEM_LOCK_TEST if system_lock else SYSTEM_HOME_TEST if system_home else f"{SYSTEM_HOME_TEST},{SYSTEM_LOCK_TEST}"
-    adb("logcat", "-c")
+    adb("logcat", "-b", "main", "-b", "system", "-b", "crash", "-b", "events", "-c")
     with (reports / f"{name}-logcat.txt").open("w") as log:
         logging = subprocess.Popen(["adb", "logcat", "-v", "threadtime"], stdout=log, stderr=subprocess.STDOUT)
         try:
@@ -189,6 +224,7 @@ def run_instrumentation(system_home: bool = False, system_lock: bool = False) ->
             print(result.stdout, flush=True)
             report = reports / f"TEST-{name}.xml"
             count = write_junit(result.stdout, report)
+            check_anrs(reports, name, "dev.vitreo.launcher.debug")
             if result.returncode: raise RuntimeError(f"Instrumentation command failed: {result.returncode}")
             classes = {case.get("classname") for case in ET.parse(report).getroot().findall("testcase")}
             if system_home and (classes != {SYSTEM_HOME_TEST} or count != REQUIRED_HOME_TESTS):
@@ -209,7 +245,11 @@ def run_instrumentation(system_home: bool = False, system_lock: bool = False) ->
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("api", type=int, choices=[31, 35])
+    parser.add_argument("--signed-apk-dir", type=Path)
     args = parser.parse_args()
+    signed_apks = list(args.signed_apk_dir.rglob("*.apk")) if args.signed_apk_dir else []
+    if args.signed_apk_dir and len(signed_apks) != 1:
+        raise RuntimeError("Expected exactly one signed Release APK.")
     commit = os.environ.get("GITHUB_SHA", "")
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise RuntimeError("Exact GITHUB_SHA is required for CI evidence.")
@@ -243,7 +283,7 @@ def main() -> None:
         adb("install", "-r", str(apks[0]))
         adb("shell", "pm", "clear", PACKAGE)
         adb("shell", "cmd", "package", "set-home-activity", COMPONENT)
-        adb("logcat", "-c")
+        adb("logcat", "-b", "main", "-b", "system", "-b", "crash", "-b", "events", "-c")
         start = adb("shell", "am", "start", "-W", "-n", COMPONENT)
         (output / "optimized-start.txt").write_text(start)
         if "Status: ok" not in start or "Error:" in start:
@@ -383,6 +423,7 @@ def main() -> None:
         (output / "optimized-frame-stats.txt").write_text(adb("shell", "dumpsys", "gfxinfo", PACKAGE, "framestats"))
         if adb("shell", "pidof", PACKAGE).strip() != original_pid:
             raise RuntimeError("The optimized launcher process restarted unexpectedly.")
+        check_anrs(output, "optimized", PACKAGE)
         crash_log = adb("logcat", "-b", "crash", "-d")
         (output / "crash-log.txt").write_text(crash_log)
         if ("FATAL EXCEPTION" in crash_log or "Fatal signal" in crash_log) and ("dev.vitreo.launcher" in crash_log):
@@ -397,11 +438,13 @@ def main() -> None:
             raise RuntimeError("The three native phases must account for exactly all passing test reports.")
         native_screens.extend(["theme-ios16-settings", "theme-ios16-home", "theme-ios16-controls", "theme-ios26-controls"])
         collect_native_screens(output, native_screens)
+        signed_digest = smoke_signed_release(output, signed_apks[0]) if signed_apks else None
         result_path.write_text(json.dumps({"schema": 1, "commit": commit, "api": args.api,
             "status": "passed", "debugTestsPassed": count, "optimizedPreviewStarted": True,
             "debugTestPhases": {"application": application_count, "systemHome": system_home_count, "systemLock": system_lock_count},
             "uiScreens": ["home", "today", "settings", "glass-settings", "wallpaper-settings", "widgets", "widget-previews", "spotlight", "library", "category", "app-menu", "app-menu-more", "category-return", "controls", "motion-app-search", "app-return", "recents-return"],
             "motionRecordedWithAnimationsEnabled": True,
+            "signedReleaseApkSha256": signed_digest,
             "nativeScreens": native_screens,
             "physicalGrapheneOsTested": False}, indent=2) + "\n")
     finally:

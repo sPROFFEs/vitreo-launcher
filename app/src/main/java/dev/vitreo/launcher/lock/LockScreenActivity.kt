@@ -49,7 +49,7 @@ class LockScreenActivity : ComponentActivity() {
             val notice = dev.vitreo.launcher.data.SystemBridge.state.value.notices.firstOrNull { it.key == key }
             dev.vitreo.launcher.data.launchNotification(this, notice?.intent)
         }
-        pendingNotice = null
+        cancelAuthentication()
         finishAndRemoveTask()
     }
     private fun cancelAuthentication() {
@@ -69,10 +69,18 @@ class LockScreenActivity : ComponentActivity() {
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus && authenticating) authenticationLostFocus = true
+        if (!hasFocus && authenticating) {
+            authenticationLostFocus = true
+            idleHandler.removeCallbacks(authenticationTimeout)
+        }
         if (hasFocus && authenticating && authenticationLostFocus) {
             if (keyguard?.isDeviceLocked == false) completeUnlock()
-            else cancelAuthentication()
+            else {
+                // Focus may return before Android delivers the credential callback.
+                // Keep the request and its notification until Android answers.
+                idleHandler.removeCallbacks(authenticationTimeout)
+                idleHandler.postDelayed(authenticationTimeout, 2_000L)
+            }
         }
         resetIdle()
     }
@@ -178,8 +186,6 @@ class LockScreenActivity : ComponentActivity() {
         val callback = object : KeyguardManager.KeyguardDismissCallback() {
             override fun onDismissSucceeded() {
                 if (generation != authenticationGeneration || isFinishing) return
-                idleHandler.removeCallbacks(authenticationTimeout)
-                authenticating = false; busy = false
                 completeUnlock()
             }
             override fun onDismissCancelled() {

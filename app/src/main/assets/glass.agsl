@@ -39,9 +39,11 @@ half4 main(float2 position) {
     float thickness = min(r * 0.76, pixelDensity * 18.0);
     float2 samplePoint = position + origin - normal * bend * strength * thickness;
     float2 dispersion = normal * bend * strength * pixelDensity * 0.55;
-    half3 clear = half3(wallpaper.eval(samplePoint + dispersion).r,
-                       wallpaper.eval(samplePoint).g,
-                       wallpaper.eval(samplePoint - dispersion).b);
+    half3 clear = wallpaper.eval(samplePoint).rgb;
+    if (bend * strength > 0.0001) {
+        clear.r = wallpaper.eval(samplePoint + dispersion).r;
+        clear.b = wallpaper.eval(samplePoint - dispersion).b;
+    }
     half3 diffuse = frosted.eval(samplePoint).rgb;
     // Keep the text-bearing centre diffuse. The curved rim is clearer, so the
     // lens remains visible on small high-density controls and regular panels.

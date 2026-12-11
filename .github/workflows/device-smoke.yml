@@ -62,6 +62,12 @@ jobs:
         with:
           name: test-apks-${{ github.sha }}-${{ github.run_id }}
           path: .
+      - name: Download the signed APK for release smoke
+        if: inputs.prebuilt
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: signed-build-${{ github.sha }}-${{ github.run_id }}
+          path: signed-build
       - name: Enable hardware virtualization
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -76,7 +82,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: python3 scripts/device_smoke.py ${{ matrix.api }}
+          script: python3 scripts/device_smoke.py ${{ matrix.api }} ${{ inputs.prebuilt && '--signed-apk-dir signed-build' || '' }}
       - name: Device evidence (including failure logs)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

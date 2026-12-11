@@ -12,7 +12,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from release_common import ROOT, read_version, validate_ref, validate_repository
-from release_validation import validate_assets, REQUIRED_APIS
+from release_validation import require_signed_smoke, validate_assets, REQUIRED_APIS
 
 class ApiError(RuntimeError):
     def __init__(self, status: int, message: str):
@@ -86,7 +86,7 @@ Home icons arrive inward from screen edges when unlocking directly to Home. Retu
 Glass samples this launcher's wallpaper only. Native Android widgets are hosted on Home pages and in Today with system authorization. Android retains its keyboard, notifications, Recents and lock screen.
 JVM tests, Android lint, build and APK signature/identity/permission checks ran in this workflow.
 Publication is gated on Android API 31 and 35 instrumentation plus optimized Preview launch tests at this commit.
-The signed release APK has been verified statically, not run on a device. No physical GrapheneOS testing is claimed.
+The exact signed Release APK also started on both emulators. Physical GrapheneOS testing is pending.
 Keep the stock launcher available. Export diagnostics from Settings after a problem; review reports before sharing.
 
 Release assets are immutable. Bump version.properties for the next release; never reuse a published tag.
@@ -107,6 +107,7 @@ def publish(api: GitHub, repo: str, version: str, commit: str, dist: Path) -> st
     if any(e.get("status") != "passed" or e.get("commit") != commit or
            e.get("debugTestsPassed", 0) < 1 or e.get("optimizedPreviewStarted") is not True for e in evidence):
         raise ValueError("Invalid or incomplete device verification evidence.")
+    require_signed_smoke(evidence, info["apkSha256"])
     existing = api.optional(f"{prefix}/releases/tags/{tag}")
     if existing and existing.get("draft"):
         raise RuntimeError(f"Draft {tag} already exists. Inspect the failed draft before rerunning; it will not be overwritten.")

@@ -9,6 +9,7 @@ import dev.vitreo.launcher.data.AppCatalog
 import dev.vitreo.launcher.core.LauncherState
 import dev.vitreo.launcher.core.LayoutOps
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -77,16 +78,21 @@ class AppCatalogDeviceTest {
         }
     }
 
-    @Test fun catalogPublishesMembershipBeforeArtworkAndPrioritizesHomeIcons() {
+    @Test fun catalogOnlyDecodesArtworkRequestedByVisibleConsumers() {
         val catalog = AppCatalog(ApplicationProvider.getApplicationContext<Context>())
-        val settings = "com.android.settings/com.android.settings.Settings"
-        val snapshots = mutableListOf<List<dev.vitreo.launcher.data.AppRecord>>()
-        val complete = catalog.load(setOf(settings), onProgress = { snapshots.add(it) })
-        assertTrue(snapshots.size >= 2)
-        assertTrue(snapshots.first().all { it.icon == null })
-        assertEquals(complete.map { it.id }, snapshots.first().map { it.id })
-        assertNotNull(snapshots[1].first { it.id == settings }.icon)
-        assertTrue("Unplaced icon decoding must not delay Home artwork", snapshots[1].any { it.icon == null })
+        val records = catalog.load()
+        assertTrue(records.isNotEmpty())
+        assertTrue(records.all { catalog.cachedArtwork(it) == null })
+        val settings = records.first { it.packageName == "com.android.settings" }
+        val icon = runBlocking { catalog.loadArtwork(settings) }
+        assertNotNull(icon)
+        assertSame(icon, catalog.cachedArtwork(settings))
+        assertTrue(records.filterNot { it == settings }.all { catalog.cachedArtwork(it) == null })
+
+        catalog.invalidate(settings.packageName)
+        val updated = catalog.load().first { it.id == settings.id }
+        assertNull(catalog.cachedArtwork(updated))
+        assertNotNull(runBlocking { catalog.loadArtwork(updated) })
     }
 
     @Test fun returningToHomeReusesUnchangedAppArtwork() {

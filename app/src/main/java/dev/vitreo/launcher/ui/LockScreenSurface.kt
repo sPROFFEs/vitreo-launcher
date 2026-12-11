@@ -140,22 +140,35 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
         else if (!resumed || appearance.reducedEffects) arrival.snapTo(1f)
         else arrival.animateTo(1f, spring(dampingRatio = 1f, stiffness = 300f))
     }
-    val drag = remember { Animatable(0f) }
+    val drag = remember { mutableFloatStateOf(0f) }
+    var dragSettle by remember { mutableStateOf<Job?>(null) }
+    val glassShaderReady = rememberGlassShaderReadiness { active && !busy && arrival.value >= .999f && drag.floatValue <= .001f }
     val scope = rememberCoroutineScope()
     val onCurrentUnlock by rememberUpdatedState(onUnlock)
     val unlockGesture = if (onEditClock != null) Modifier else Modifier.pointerInput(busy, appearance.reducedEffects) {
         val velocity = VelocityTracker()
         var distance = 0f
-        val settle = { scope.launch { drag.animateTo(0f,
-            if (appearance.reducedEffects) tween(0) else spring(dampingRatio = 1f, stiffness = 500f)) } }
+        fun settle() {
+            dragSettle?.cancel()
+            dragSettle = scope.launch {
+                animate(drag.floatValue, 0f, animationSpec =
+                    if (appearance.reducedEffects) tween(0) else spring(dampingRatio = 1f, stiffness = 500f)
+                ) { value, _ -> drag.floatValue = value }
+            }
+        }
         detectVerticalDragGestures(
-            onDragStart = { distance = 0f; velocity.resetTracking(); scope.launch { drag.stop() } },
+            onDragStart = {
+                dragSettle?.cancel()
+                distance = 0f
+                velocity.resetTracking()
+                drag.floatValue = 0f
+            },
             onVerticalDrag = { change, delta ->
                 if (!busy) {
                     change.consume()
                     distance = (distance - delta / metrics.density).coerceIn(0f, 300f)
                     velocity.addPosition(change.uptimeMillis, change.position)
-                    scope.launch { drag.snapTo(distance) }
+                    drag.floatValue = distance
                 }
             },
             onDragCancel = { settle() },
@@ -187,12 +200,12 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
     LaunchedEffect(message) { localMessage = message }
     val palette = CyberColors.forFaction(appearance.cyberFaction)
     VitreoTheme(style = 2, preset = appearance.themePreset, appearance = appearance) {
-        CompositionLocalProvider(LocalGlass provides GlassEnvironment(frame, viewport, appearance, drag.asState()), LocalCyberPhase provides ambient, LocalCyberPalette provides palette, LocalGlassContentColor provides Color.White) {
+        CompositionLocalProvider(LocalGlass provides GlassEnvironment(frame, viewport, appearance, drag, glassShaderReady), LocalCyberPhase provides ambient, LocalCyberPalette provides palette, LocalGlassContentColor provides Color.White) {
             Box(Modifier.fillMaxSize().background(Color(0xff101b2b)).onGloballyPositioned { depthRoot = it }.onSizeChanged {
                 viewport = Viewport(it.width.toFloat(), it.height.toFloat())
             }.testTag("lock_screen")) {
                 background?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize().graphicsLayer {
-                    scaleX = 1f + drag.value / 4000f + (1f - arrival.value) * .025f; scaleY = scaleX
+                    scaleX = 1f + drag.floatValue / 4000f + (1f - arrival.value) * .025f; scaleY = scaleX
                     alpha = arrival.value
                 }.testTag("lock_wallpaper"), contentScale = ContentScale.Crop) }
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .40f), Color.Transparent, Color.Black.copy(alpha = .42f)))))
@@ -215,8 +228,8 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
                       val accessoryGap by animateDpAsState(if ((options.widgetPlacement == 2 || options.widgetPlacement == 0 && tall) && clockPixels > 0 && accessoryPixels > 0) availableGap else 0.dp,
                           if (appearance.reducedEffects) tween(0) else tween(240), label = "Lock accessories position")
                       Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState(), enabled = onEditClock != null).heightIn(min = maxHeight).graphicsLayer {
-                          translationY = (-drag.value * .65f + (1f - arrival.value) * 16f) * metrics.density
-                          alpha = arrival.value * (1f - drag.value / 360f).coerceIn(.2f, 1f)
+                          translationY = (-drag.floatValue * .65f + (1f - arrival.value) * 16f) * metrics.density
+                          alpha = arrival.value * (1f - drag.floatValue / 360f).coerceIn(.2f, 1f)
                       },
                           horizontalAlignment = Alignment.CenterHorizontally) {
                        Column(Modifier.onSizeChanged { clockPixels = it.height }, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -330,8 +343,8 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
                 }
                 if (options.depthEffect) foreground?.let { image ->
                     LockDepthLayer(image, depthClock, depthRoot, clockRestBounds,
-                        scale = { 1f + drag.value / 4000f + (1f - arrival.value) * .025f },
-                        opacity = { arrival.value * (1f - drag.value / 180f).coerceIn(0f, 1f) },
+                        scale = { 1f + drag.floatValue / 4000f + (1f - arrival.value) * .025f },
+                        opacity = { arrival.value * (1f - drag.floatValue / 180f).coerceIn(0f, 1f) },
                         modifier = Modifier.matchParentSize().testTag("lock_depth_layer"))
                 }
             }

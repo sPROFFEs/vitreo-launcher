@@ -23,10 +23,8 @@ internal class HomeUnlockMotion {
         private set
 
     fun sleep(keyguardLocked: Boolean) {
-        if (!pending) {
-            restoreAt = null
-            lockedOverHome = false
-        }
+        restoreAt = null
+        if (!pending) lockedOverHome = false
         lockedOverHome = lockedOverHome || keyguardLocked
         unlockAt = null
         phase = Phase.Prepared
@@ -52,7 +50,7 @@ internal class HomeUnlockMotion {
     fun visibleFrame(now: Long) {
         // Window focus and keyguard notifications can arrive after Android
         // draws Home. Allow a short handoff, then show the settled workspace.
-        if (pending && restoreAt == null) restoreAt = now + 420L
+        if (pending && restoreAt == null) restoreAt = now + 120L
     }
 
     fun restoreIfOverdue(now: Long) {

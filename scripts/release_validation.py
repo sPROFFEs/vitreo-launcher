@@ -30,6 +30,10 @@ def device_evidence(directory: Path, commit: str) -> list[dict]:
         raise ValueError("Passing device evidence is required for API 31 and 35, exactly once each.")
     return sorted(records, key=lambda v: v["api"])
 
+def require_signed_smoke(records: list[dict], apk_digest: str) -> None:
+    if not records or any(record.get("signedReleaseApkSha256") != apk_digest for record in records):
+        raise ValueError("Both emulators must start the exact signed APK selected for publication.")
+
 def validate_assets(dist: Path, version: str, commit: str) -> dict:
     if not dist.is_dir() or dist.is_symlink():
         raise ValueError("Invalid release directory.")

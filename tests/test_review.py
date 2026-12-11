@@ -90,6 +90,12 @@ class ReleaseReviewTests(unittest.TestCase):
         self.rehash()
         with self.assertRaises(ValueError): self.run_publish(FakeGitHub())
 
+    def test_different_signed_apk_cannot_satisfy_launch_smoke(self):
+        self.info["deviceTests"][1]["signedReleaseApkSha256"] = "0" * 64
+        self.rehash()
+        with self.assertRaises(ValueError):
+            self.run_publish(FakeGitHub())
+
     def test_missing_api_blocks_release(self):
         self.info["deviceTests"].pop()
         self.rehash()
@@ -173,7 +179,7 @@ class NativeScreenshotTests(unittest.TestCase):
             root = Path(directory)
             for relative in ("app/build/outputs/apk/debug/app.apk", "app/build/outputs/apk/androidTest/debug/test.apk"):
                 file = root / relative; file.parent.mkdir(parents=True); file.write_bytes(b"fixture")
-            with patch("device_smoke.ROOT", root), patch("device_smoke.adb") as device, \
+            with patch("device_smoke.ROOT", root), patch("device_smoke.adb", return_value="") as device, \
                 patch("device_smoke.prepare_emulator_home"), \
                 patch("device_smoke.subprocess.Popen") as logging, \
                 patch("device_smoke.subprocess.run", return_value=SimpleNamespace(returncode=0, stdout=transcript())) as run:
@@ -193,7 +199,7 @@ class NativeScreenshotTests(unittest.TestCase):
             earlier = root / "app/build/outputs/androidTest-results/connected/TEST-instrumentation.xml"
             earlier.parent.mkdir(parents=True); earlier.write_text("existing application results")
             output = transcript((0,0,0)).replace("example.Tests", SYSTEM_HOME_TEST)
-            with patch("device_smoke.ROOT", root), patch("device_smoke.adb") as device, \
+            with patch("device_smoke.ROOT", root), patch("device_smoke.adb", return_value="") as device, \
                 patch("device_smoke.subprocess.Popen"), \
                 patch("device_smoke.subprocess.run", return_value=SimpleNamespace(returncode=0, stdout=output)) as run:
                 self.assertEqual(run_instrumentation(system_home=True), 3)
@@ -208,7 +214,7 @@ class NativeScreenshotTests(unittest.TestCase):
         from device_smoke import SYSTEM_HOME_TEST
         for output in (transcript(), transcript((0,)).replace("example.Tests", SYSTEM_HOME_TEST), transcript((0,0)).replace("example.Tests", SYSTEM_HOME_TEST)):
             with self.subTest(output=output), tempfile.TemporaryDirectory() as directory:
-                with patch("device_smoke.ROOT", Path(directory)), patch("device_smoke.adb"), \
+                with patch("device_smoke.ROOT", Path(directory)), patch("device_smoke.adb", return_value=""), \
                     patch("device_smoke.subprocess.Popen"), \
                     patch("device_smoke.subprocess.run", return_value=SimpleNamespace(returncode=0, stdout=output)):
                     with self.assertRaises(RuntimeError): run_instrumentation(system_home=True)
@@ -223,7 +229,7 @@ class NativeScreenshotTests(unittest.TestCase):
                 root = Path(directory)
                 previous = root / "app/build/outputs/androidTest-results/connected/TEST-system-home.xml"
                 previous.parent.mkdir(parents=True); previous.write_text("prior evidence")
-                with patch("device_smoke.ROOT", root), patch("device_smoke.adb") as device, \
+                with patch("device_smoke.ROOT", root), patch("device_smoke.adb", return_value="") as device, \
                     patch("device_smoke.subprocess.Popen"), \
                     patch("device_smoke.subprocess.run", return_value=SimpleNamespace(returncode=0, stdout=output)) as run:
                     if passes: self.assertEqual(run_instrumentation(system_lock=True), 2)
@@ -232,6 +238,20 @@ class NativeScreenshotTests(unittest.TestCase):
                 self.assertEqual(previous.read_text(), "prior evidence")
                 self.assertIn(SYSTEM_LOCK_TEST, run.call_args.args[0])
                 self.assertFalse(any(call.args[0] in ("install", "uninstall") for call in device.call_args_list))
+
+    def test_anr_guard_matches_only_the_selected_package_and_its_processes(self):
+        from device_smoke import check_anrs
+        stock = "I am_anr : [0,1252,com.android.launcher3,885767749,Input dispatching timed out]"
+        next_package = "I am_anr : [0,1302,dev.vitreo.launcher.preview,0,Input dispatching timed out]"
+        own = "I am_anr : [0,3466,dev.vitreo.launcher,552091204,Input dispatching timed out]"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch("device_smoke.adb", return_value=f"{stock}\n{next_package}"):
+                check_anrs(root, "signed", "dev.vitreo.launcher")
+            with patch("device_smoke.adb", return_value=f"{stock}\n{own}"):
+                with self.assertRaises(RuntimeError):
+                    check_anrs(root, "signed", "dev.vitreo.launcher")
+            self.assertIn(own, (root / "signed-events.txt").read_text())
 
     def test_file_transfer_preserves_binary_png_header(self):
         data = bytes([137,80,78,71,13,10,26,10,0,255,13,10])

@@ -42,7 +42,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val app = application
     private val recentPreferences = app.getSharedPreferences("recent-launches", Context.MODE_PRIVATE)
     private val store = StateStore(app)
-    private val catalog = AppCatalog(app)
+    internal val catalog = AppCatalog(app)
     val iconPacks = IconPacks(app)
     private val wallpaperStore = WallpaperStore(app)
     private val systemWallpaper = SystemHomeWallpaper(app)
@@ -74,6 +74,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val persistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var catalogJob: Job? = null
     private var refreshPending = false
+    private var packageRevision = 0
     private var catalogUpdatedAt = 0L
     internal var catalogRefreshCount = 0
         private set
@@ -86,6 +87,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         private fun changed(packages: Array<out String>, user: UserHandle) {
             if (user != android.os.Process.myUserHandle()) return
             packages.forEach(catalog::invalidate)
+            packageRevision++
             refresh()
         }
         override fun onPackageAdded(packageName: String, user: UserHandle) {
@@ -116,6 +118,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     Intent.ACTION_PACKAGE_ADDED, Intent.ACTION_PACKAGE_REPLACED -> { removedPackages.remove(name); unavailablePackages.remove(name) }
                 }
                 catalog.invalidate(name)
+                packageRevision++
             }
             refresh()
         }
@@ -165,34 +168,24 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         catalogJob = viewModelScope.launch {
             try {
                 catalogRefreshCount++
+                val revision = packageRevision
                 val explicitRemovals = removedPackages.toSet()
                 val unavailable = unavailablePackages.toSet()
                 val known = _ui.value.layout.knownApps
                 val (apps, replacements, removed) = withContext(Dispatchers.IO) {
                     val owner = currentCoroutineContext()
-                    // Bound the first batch to the initial phone workspace. Home may contain
-                    // hundreds of entries across pages; prioritizing all of them delays the
-                    // very icons this staged load is meant to reveal first.
-                    val priority = (_ui.value.layout.dock + _ui.value.layout.home.take(24).flatMap {
-                        when (it) { is HomeEntry.App -> listOf(it.id); is HomeEntry.Folder -> it.apps.take(9) }
-                    }).toSet()
-                    val records = catalog.load(priority, checkActive = { owner.ensureActive() }) { progress ->
-                        viewModelScope.launch {
-                            // Artwork may arrive early, but new membership must be published
-                            // atomically with its reconciled layout. Otherwise a just-installed
-                            // app can be visible before folder/Dock operations can find it.
-                            val before = _ui.value
-                            if (owner.isActive && before.layout.initialized) {
-                                val known = before.layout.knownApps + before.layout.placedApps() + before.apps.map { it.id }
-                                _ui.value = before.copy(apps = progress.filter { it.id in known }, ready = true)
-                            }
-                        }
-                    }
+                    val records = catalog.load { owner.ensureActive() }
                     val removed = explicitRemovals + catalog.confirmedRemovedPackages(known, records, unavailable)
                     val remaining = records.filterNot { it.packageName in removed }
                     Triple(remaining, catalog.aliasReplacements(known, remaining), removed)
                 }
                 ensureActive()
+                // An uninstall/reinstall or alias change may arrive while the
+                // package query is running. Reconcile only the newest snapshot.
+                if (revision != packageRevision) {
+                    refreshPending = true
+                    return@launch
+                }
                 val installed = if (_ui.value.layout.initialized) apps.map { it.id }
                     else catalog.preferredDock(apps) + apps.map { it.id }
                 val merged = LayoutOps.reconcile(LayoutOps.remapApps(LayoutOps.removePackages(_ui.value.layout, removed), replacements), installed.distinct())

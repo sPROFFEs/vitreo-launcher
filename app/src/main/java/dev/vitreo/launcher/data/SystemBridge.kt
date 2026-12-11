@@ -122,6 +122,9 @@ object SystemBridge {
             try {
                 delay(32) // Coalesce post/ranking/removal bursts into one bounded inbox scan.
                 val fresh = postedKeys.toSet()
+                // A second post with the same notification key during this scan
+                // belongs to the next batch, even if the previous payload is still visible.
+                postedKeys.clear()
                 val notices = withContext(Dispatchers.IO) {
                     val labels = mutableMapOf<String, String>()
                     val rankingMap = listener.currentRanking
@@ -152,7 +155,6 @@ object SystemBridge {
                 mutable.value = mutable.value.copy(notices = notices)
                 dev.vitreo.launcher.island.NotificationIsland.inbox(notices)
                 notices.filter { it.key in fresh }.forEach { dev.vitreo.launcher.island.NotificationIsland.posted(it) }
-                postedKeys.removeAll(fresh)
             } finally {
                 if (generation == noticeGeneration) {
                     noticeJob = null
