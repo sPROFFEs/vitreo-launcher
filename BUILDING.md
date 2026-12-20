@@ -8,7 +8,7 @@
 | --- | --- |
 | JDK | 17 in CI; local builds also verified with 21 |
 | Android SDK / build tools | Platform 35 / 35.0.0, plus platform-tools |
-| Android Gradle Plugin / Gradle | 8.9.2 / 8.11.1 |
+| Android Gradle Plugin / Gradle | 8.9.3 / 8.11.1 |
 | Kotlin / Compose plugin | 2.1.21 |
 | Compose BOM | 2025.04.01 |
 | Minimum / target Android API | 31 / 35 |
