@@ -55,3 +55,19 @@ Check [Gradle's published checksums](https://gradle.org/release-checksums/) when
 
 Full device commands and optional probes are in [Testing](docs/development/TESTING.md).
 Versioning, signed workflows and publication recovery are in [Releasing](docs/development/RELEASING.md).
+
+## Coordinated upgrades
+
+Keep the Kotlin Android and Compose plugins on the same release. The move to
+Kotlin 2.4 needs a compatible Android Gradle Plugin. Core 1.19.1 and Compose
+UI 1.12.1 (BOM 2026.09.00) require compile SDK 37 and AGP 9.1 or later.
+Revisit the Dependabot exclusions together with that migration. A Gradle
+major upgrade must also update the text bootstrap, checksum checks and CI
+pins together. A generated wrapper script alone would require a missing JAR.
+
+## Keyboard assets
+
+The offline tables are checked in. To rebuild them, check out FlorisBoard
+v0.5.2 separately and run `python3 scripts/import_keyboard.py /path/to/florisboard`.
+The importer only reads the local checkout. Run the keyboard JVM tests after
+regenerating the data and review upstream licensing before updating versions.
