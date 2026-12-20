@@ -51,11 +51,15 @@ class LockScreenDeviceTest {
                 .firstOrNull { it.isVisibleToUser }
         private fun enterPin(pin: String = PIN) {
             await("native PIN entry is ready") { systemNode("pinEntry")?.isFocused == true }
-            pin.forEach { digit ->
-                val key = checkNotNull(systemNode("key$digit"))
-                check(key.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
+            // On API 31 the entry can receive focus before SystemUI exposes its keypad.
+            fun tapKey(id: String) {
+                await("native PIN key ready") {
+                    val key = systemNode(id) ?: return@await false
+                    key.isEnabled && key.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+                }
             }
-            check(checkNotNull(systemNode("key_enter")).performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
+            pin.forEach { tapKey("key$it") }
+            tapKey("key_enter")
         }
         @JvmField @ClassRule val device = object : ExternalResource() {
             private var home: String? = null
