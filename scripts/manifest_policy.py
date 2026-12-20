@@ -8,6 +8,10 @@ LISTENER = "dev.vitreo.launcher.data.VitreoNotificationListener"
 BIND = "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
 ACTION = "android.service.notification.NotificationListenerService"
 
+IME = "dev.vitreo.launcher.keyboard.VitreoKeyboard"
+IME_BIND = "android.permission.BIND_INPUT_METHOD"
+IME_ACTION = "android.view.InputMethod"
+
 def validate_source(manifest):
     requested = {p.get(ANDROID + "name") for p in manifest.findall("uses-permission")}
     if requested != PERMISSIONS:
@@ -24,8 +28,15 @@ def validate_source(manifest):
             or lock.get(ANDROID + "directBootAware") == "true"):
         raise RuntimeError("Lock surface must be private, separate from HOME, excluded from Recents and never wake the screen.")
     services = manifest.findall("application/service")
-    if len(services) != 2:
-        raise RuntimeError("Only the notification listener and protected update job are allowed.")
+    if len(services) != 3:
+        raise RuntimeError("Expected listener, update job and keyboard.")
+    ime = services[2]
+    if (ime.get(ANDROID + "name") not in {IME, ".keyboard.VitreoKeyboard"}
+            or ime.get(ANDROID + "permission") != IME_BIND or ime.get(ANDROID + "exported") != "true"
+            or [a.get(ANDROID + "name") for a in ime.findall("intent-filter/action")] != [IME_ACTION]
+            or [(m.get(ANDROID + "name"), m.get(ANDROID + "resource")) for m in ime.findall("meta-data")] != [("android.view.im", "@xml/keyboard")]
+            or ime.get(ANDROID + "foregroundServiceType")):
+        raise RuntimeError("Keyboard must be bound by Android as an input method.")
     job = services[1]
     if (job.get(ANDROID + "name") not in {".update.UpdateJobService", "dev.vitreo.launcher.update.UpdateJobService"}
             or job.get(ANDROID + "permission") != "android.permission.BIND_JOB_SERVICE"
@@ -46,8 +57,14 @@ def validate_source(manifest):
 def validate_apk_services(tree):
     # aapt dump xmltree indentation identifies components and their entire subtrees.
     services = [m.group(0) for m in re.finditer(r"(?ms)^(?P<indent> +)E: service\b.*?(?=^(?P=indent)E:|\Z)", tree)]
-    if len(services) != 2:
-        raise RuntimeError("APK must contain exactly the listener and system-bound update job.")
+    if len(services) != 3:
+        raise RuntimeError("Expected listener, update job and keyboard in APK.")
+    ime = next((s for s in services if f'="{IME}"' in s), "")
+    if (any(f'="{value}"' not in ime for value in (IME_BIND, IME_ACTION, "android.view.im"))
+            or not re.search(r"android:exported\([^\n]*\)=\(type 0x12\)0xffffffff\b", ime)
+            or "foregroundServiceType" in ime):
+        raise RuntimeError("Invalid APK keyboard binding.")
+    services.remove(ime)
     job = next((s for s in services if '="dev.vitreo.launcher.update.UpdateJobService"' in s), "")
     if ('="android.permission.BIND_JOB_SERVICE"' not in job or "intent-filter" in job or "foregroundServiceType" in job
             or not re.search(r"android:exported\([^\n]*\)=\(type 0x12\)0xffffffff\b", job)):

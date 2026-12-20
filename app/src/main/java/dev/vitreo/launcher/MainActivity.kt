@@ -1,6 +1,7 @@
 package dev.vitreo.launcher
 
 import android.animation.ValueAnimator
+import dev.vitreo.launcher.keyboard.keyboardPrefs
 import android.app.role.RoleManager
 import android.app.ActivityOptions
 import android.app.KeyguardManager
@@ -102,6 +103,11 @@ class MainActivity : ComponentActivity() {
         model.homeUnlock.sceneReady = false
         setContent {
             val ui by model.ui.collectAsStateWithLifecycle()
+            val appearance = ui.layout.appearance
+            androidx.compose.runtime.LaunchedEffect(ui.ready, appearance.themePreset, appearance.interfaceStyle) {
+                if (ui.ready) keyboardPrefs().edit().putBoolean("cyber", appearance.themePreset == 1)
+                    .putInt("interface", appearance.interfaceStyle).apply()
+            }
             VitreoTheme(ui.layout.appearance.interfaceStyle, ui.layout.appearance.themePreset, ui.layout.appearance) {
                 LauncherScreen(model, homeSerial, appReturnSerial, defaultHome, ::chooseHome, ::launchApp, ::launchShortcut, ::appInfo, ::configureWidget)
             }

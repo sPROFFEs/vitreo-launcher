@@ -778,3 +778,9 @@ for this project. Artwork files distributed under Vitreo's MIT license.
 Characters / Cyberpunk / Edgerunners belong to their respective owners; Vitreo
 is unaffiliated. No official series screenshots or game assets are included.
 Final prompts, asset paths and provenance: docs/artwork/EDGERUNNERS_WALLPAPERS.md.
+
+FlorisBoard v0.5.2 keyboard data — Copyright FlorisBoard contributors
+https://github.com/florisboard/florisboard/tree/v0.5.2/app/src/main/assets/ime
+Apache License 2.0 (assets/licenses/Apache-2.0.txt)
+Layouts, locale presets, popups, Telex rules and Zhengma data (waelwindows,
+moonbeamcelery) converted to JSON, remapped and split into local lookup tables.

@@ -34,9 +34,19 @@ class ManifestPolicyTests(unittest.TestCase):
     E: activity (line=15)
 '''
         tree += '    E: service (line=16)\n      A: android:name(0x1)="dev.vitreo.launcher.update.UpdateJobService"\n      A: android:permission(0x1)="android.permission.BIND_JOB_SERVICE"\n      A: android:exported(0x1)=(type 0x12)0xffffffff\n'
+        tree += """    E: service (line=17)
+      A: android:name(0x1)="dev.vitreo.launcher.keyboard.VitreoKeyboard"
+      A: android:permission(0x1)="android.permission.BIND_INPUT_METHOD"
+      A: android:exported(0x1)=(type 0x12)0xffffffff
+      E: intent-filter
+        E: action
+          A: android:name(0x1)="android.view.InputMethod"
+      E: meta-data
+        A: android:name(0x1)="android.view.im"
+"""
         validate_apk_services(tree)
         validate_apk_services("\n".join("  " + line for line in tree.splitlines()))
-        for bad in (tree.replace('0x12)0x0', '0x12)0xffffffff'), tree.replace(BIND, 'wrong'), tree.replace(ACTION, 'wrong'), tree + tree):
+        for bad in (tree.replace('0x12)0x0', '0x12)0xffffffff'), tree.replace(BIND, 'wrong'), tree.replace(ACTION, 'wrong'), tree.replace("BIND_INPUT_METHOD", "wrong"), tree + tree):
             with self.assertRaises(RuntimeError): validate_apk_services(bad)
 
     def test_lock_activity_must_be_private_and_in_separate_task(self):

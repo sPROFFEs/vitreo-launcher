@@ -120,3 +120,18 @@ version/device information, graphics/preferences, activity count and the last
 crash stack, not a full app inventory, photo or credentials. Review it and any
 screenshots/logs before sharing; technical errors can contain contextual details.
 For private security concerns, see [Security](SECURITY.md).
+
+## Optional keyboard
+
+Vitreo Keyboard is part of the launcher APK. Android requires you to enable
+and select it. Like other input methods, it can interact with the active editor,
+including password fields. It sends input to the editor and uses cursor caps
+and up to two preceding characters for optional capitalization and punctuation
+in ordinary text fields. Language-specific composition can read up to three
+preceding characters for Telex, kana or Hangul. Zhengma codes are matched
+against an offline dictionary and cleared when input ends. These features are skipped in password fields.
+
+The keyboard stores preferences locally. It has no typing history, clipboard
+collection, network requests or learning dictionary. It shares the launcher's
+Android app identity and permissions, including Internet access. To stop using
+it, select another keyboard and disable Vitreo Keyboard in Android settings.

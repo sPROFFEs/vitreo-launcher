@@ -80,3 +80,12 @@ JUnit, JSON-java and build tools are test/build dependencies; Android supplies
 org.json on-device. Third-party Actions are SHA-pinned and are not packaged into
 the app. No Liquid Touch/Backdrop dependency, commercial font, upstream APK or
 private signing key is included.
+
+## FlorisBoard keyboard data
+
+Copyright FlorisBoard contributors. [FlorisBoard v0.5.2](https://github.com/florisboard/florisboard/tree/v0.5.2/app/src/main/assets/ime)
+provides the Apache-2.0 character layouts, localization presets, popup mappings,
+Telex rules and the Zhengma table from the default Han pack by waelwindows and
+moonbeamcelery. Vitreo converts the data to compact JSON, normalizes locale
+tags, adds alternate profiles and splits the Zhengma table by first key.
+See the [license](app/src/main/assets/licenses/Apache-2.0.txt).

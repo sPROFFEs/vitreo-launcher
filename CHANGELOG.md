@@ -1,5 +1,16 @@
 # Cambios
 
+## 0.11.0
+
+- Vitreo Keyboard opcional en el mismo APK. Se habilita y selecciona desde
+  Settings → Keyboard con la autorización de Android.
+- 100 perfiles con 76 distribuciones locales basadas en FlorisBoard 0.5.2.
+  Cambio con el globo, variantes por pulsación larga, composición de hangul,
+  kana, Telex y candidatos chinos mediante Zhengma.
+- Temas claro, oscuro y Cyberpunk, altura, separación, fila numérica,
+  vibración y desplazamiento del cursor con la barra espaciadora.
+- Actualizadas las acciones de compilación y la dependencia JSON de pruebas.
+
 ## 0.10.20
 
 - Home carga los iconos que necesita y acota la caché. Los cambios de paquetes

@@ -44,6 +44,15 @@
         android:enableOnBackInvokedCallback="true" android:theme="@style/Theme.Vitreo.Lock" />
     <service android:name=".update.UpdateJobService" android:exported="true"
         android:permission="android.permission.BIND_JOB_SERVICE" />
+    <service android:name=".keyboard.VitreoKeyboard"
+        android:label="@string/keyboard_name"
+        android:permission="android.permission.BIND_INPUT_METHOD"
+        android:exported="true">
+      <intent-filter>
+        <action android:name="android.view.InputMethod" />
+      </intent-filter>
+      <meta-data android:name="android.view.im" android:resource="@xml/keyboard" />
+    </service>
     <receiver android:name=".update.UpdateInstallReceiver" android:exported="false" />
     <activity android:name=".update.UpdatesActivity" android:exported="false" />
     <activity

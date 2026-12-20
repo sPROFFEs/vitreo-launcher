@@ -25,6 +25,8 @@ Real captures of the signed release. [Full gallery and capture details](docs/scr
 - **Choose a look:** iOS 26 glass, quieter iOS 16 frost, or Cyberpunk with faction
   palettes and David, Lucy, Rebecca and Kiwi wallpapers. Motion and transparency
   controls remain available in every theme.
+- **Type across apps** with the optional built-in multilingual keyboard.
+  Choose a light, dark or Cyberpunk style in Settings → Keyboard.
 - **Use optional panels:** Control Center, Notification Center, a shared Home/Lock
   status bar and a notification island above other apps.
 - **Customize the lock screen:** fonts, colors, clock height and independent

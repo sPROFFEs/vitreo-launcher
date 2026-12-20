@@ -51,3 +51,22 @@ Choose the photo again and add widgets on the destination device.
 Release APK updates preserve data when the app ID and signing identity match.
 Debug and Preview have separate app IDs and temporary development signatures;
 they do not update a release installation. See [signing](../development/SIGNING.md).
+
+## Optional system keyboard
+
+Open **Settings → Keyboard → Manage keyboards**, enable **Vitreo Keyboard**
+in Android and return to **Choose keyboard**. Android asks for confirmation
+because a keyboard can enter text across apps. You can switch back via the
+globe or the system keyboard picker. No companion app is needed.
+
+Search **Languages** for a language or layout. Select several to cycle with
+the globe, or clear the selection to follow Android (English fallback).
+Hold the globe for the system picker. The 100 profiles include regional and
+alternate layouts. Chinese uses Zhengma codes and a candidate strip. Japanese
+uses kana without kanji conversion. Korean and Vietnamese include basic
+Hangul and Telex composition. Choose Home, Light, Dark or Cyber.
+Adjust the number row, spacing, height, haptics, capitalization, double-space
+period and hold delay. Reopen the keyboard to apply changes. Hold Space and
+drag horizontally to move the cursor, hold a vowel and slide for accents,
+or double-tap Shift for Caps Lock. The emoji panel is a small selection.
+Predictive typing, swipe typing and dictation are not included.

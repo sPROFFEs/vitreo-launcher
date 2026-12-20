@@ -46,11 +46,11 @@ import kotlin.math.roundToInt
 
 private enum class SettingsPage(val title: String) {
     Root("Settings"), Home("Home Screen"), Wallpaper("Wallpaper"), Glass("Motion & Glass"),
-    Backup("Layout & Backup"), About("About Vitreo"), Themes("Themes & Icons"), Controls("Control Center"), Lock("Lock Screen"), Today("Today & News"), Updates("Software Update"), Library("App Library"), Notifications("Status Bar & Notifications"), Island("Dynamic Island"), Banners("Android Banners")
+    Backup("Layout & Backup"), About("About Vitreo"), Themes("Themes & Icons"), Controls("Control Center"), Lock("Lock Screen"), Today("Today & News"), Updates("Software Update"), Library("App Library"), Notifications("Status Bar & Notifications"), Island("Dynamic Island"), Banners("Android Banners"), Keyboard("Keyboard")
 }
 
 @Composable
-private fun SettingsFootnote(text: String) {
+internal fun SettingsFootnote(text: String) {
     Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
         modifier = Modifier.padding(horizontal = 17.dp, vertical = 10.dp))
 }
@@ -120,6 +120,7 @@ fun SettingsSheet(ui: LauncherViewModel.UiState, defaultHome: Boolean, onClose: 
                         }
                         IosSectionLabel("System & maintenance")
                         IosGroup {
+                            IosRow("Keyboard", "Typing & appearance") { page = SettingsPage.Keyboard }; IosDivider()
                             IosRow("Software Update", BuildConfig.VERSION_NAME) { page = SettingsPage.Updates }; IosDivider()
                             IosRow("Default launcher", if (defaultHome) "Vitreo" else "Choose", enabled = !defaultHome, onClick = onSetHome); IosDivider()
                             IosRow("Layout & Backup") { page = SettingsPage.Backup }; IosDivider()
@@ -132,6 +133,7 @@ fun SettingsSheet(ui: LauncherViewModel.UiState, defaultHome: Boolean, onClose: 
                         }
                         SettingsFootnote("Swipe down on Home for Search. Control Center opens with a short downward swipe from the upper-right area below Android's status bar.")
                     }
+                    SettingsPage.Keyboard -> KeyboardSettings()
                     SettingsPage.Home -> {
                         HomeAppearancePreview(ui)
                         IosSectionLabel("App icons")
@@ -322,7 +324,7 @@ private fun GlassPreview() {
 }
 
 @Composable
-private fun SettingsSlider(title: String, value: Float, detail: String, range: ClosedFloatingPointRange<Float> = 0f..1f,
+internal fun SettingsSlider(title: String, value: Float, detail: String, range: ClosedFloatingPointRange<Float> = 0f..1f,
     enabled: Boolean = true, onChange: (Float) -> Unit) {
     Column(Modifier.padding(horizontal = 17.dp, vertical = 12.dp)) {
         Row { Text(title, Modifier.weight(1f)); Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant) }
