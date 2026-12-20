@@ -32,9 +32,13 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
     private var privateField = false
     private var options = KeyboardOptions.read(context)
     private lateinit var language: Language
+    private val emojiGroups by lazy {
+        context.assets.open("keyboard/emoji.tsv").bufferedReader().use { parseEmojiGroups(it.readText()) }
+    }
     private var candidates: LinearLayout? = null
     var chooseCandidate: (String) -> Unit = {}
     var picker: () -> Unit = {}
+    var insertEmoji: (String) -> Unit = {}
     var input: (String) -> Unit = {}
     var moveCursor: (Int) -> Unit = {}
 
@@ -43,7 +47,7 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
         layoutDirection = LAYOUT_DIRECTION_LTR
         setPadding(dp(2), dp(6), dp(2), dp(6))
         setOnApplyWindowInsetsListener { _, insets ->
-            val nav = insets.getInsets(WindowInsets.Type.navigationBars())
+            val nav = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars())
             setPadding(dp(2) + nav.left, dp(6), dp(2) + nav.right, dp(6 + sizing.bottom) + nav.bottom)
             insets
         }
@@ -80,7 +84,19 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
             addView(HorizontalScrollView(context).apply { addView(strip) }, LayoutParams.MATCH_PARENT, dp(42))
         }
         val lines = rows(layer, spanish, config.digits, type, language)
-        val height = dp(keyHeight(sizing, landscape, resources.configuration.screenHeightDp, lines.size, candidates != null))
+        val rowCount = if (layer == Layer.Emoji) language.rows.size + (if (config.digits) 2 else 1) else lines.size
+        val height = dp(keyHeight(sizing, landscape, resources.configuration.screenHeightDp, rowCount, candidates != null))
+        if (layer == Layer.Emoji) {
+            val panel = EmojiPanel(context, emojiGroups, config, palette.ink, palette.special,
+                config.sounds && !privateField, insertEmoji)
+            val area = LinearLayout(context)
+            val room = if (config.hand == 0) 100 else config.width
+            fun side() = area.addView(Space(context), LayoutParams(0, LayoutParams.MATCH_PARENT, (100 - room).toFloat()))
+            if (config.hand == 2) side()
+            area.addView(panel, LayoutParams(0, LayoutParams.MATCH_PARENT, room.toFloat()))
+            if (config.hand == 1) side()
+            addView(area, LayoutParams.MATCH_PARENT, height * (rowCount - 1))
+        }
         for ((rowIndex, original) in lines.withIndex()) {
             val keys = when (config.utility) {
                 1 -> original.map { if (it == EMOJI) "," else it }

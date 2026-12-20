@@ -784,3 +784,8 @@ https://github.com/florisboard/florisboard/tree/v0.5.2/app/src/main/assets/ime
 Apache License 2.0 (assets/licenses/Apache-2.0.txt)
 Layouts, locale presets, popups, Telex rules and Zhengma data (waelwindows,
 moonbeamcelery) converted to JSON, remapped and split into local lookup tables.
+
+Emoji sequences — © 2025 Unicode, Inc.
+https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt
+Grouped by category and skin tone. Unicode License v3 is included in
+assets/licenses/Unicode-3.0.txt. Glyphs are rendered by Android.

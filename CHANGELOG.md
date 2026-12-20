@@ -2,6 +2,9 @@
 
 ## 0.11.1
 
+- El panel de emojis reúne 3.944 secuencias de Unicode 17 en nueve categorías.
+  Mantén pulsado un emoji para elegir entre las variantes que admite Android.
+
 - El teclado conserva la primera letra de cada palabra al escribir rápido.
   Solo dos espacios consecutivos activan el atajo de punto.
 - Con Fingerprint shortcut activo, deslizar hacia arriba sobre el reloj o

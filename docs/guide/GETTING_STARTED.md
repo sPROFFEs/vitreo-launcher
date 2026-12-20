@@ -68,7 +68,11 @@ Hangul and Telex composition. Choose Home, Light, Dark or Cyber.
 Adjust the number row, spacing, height, haptics, capitalization, double-space
 period and hold delay. Reopen the keyboard to apply changes. Hold Space and
 drag horizontally to move the cursor, hold a vowel and slide for accents,
-or double-tap Shift for Caps Lock. The emoji panel is a small selection.
+or double-tap Shift for Caps Lock. Tap the smiley to open the emoji panel, choose
+one of nine categories and scroll vertically. Hold an emoji to see available
+skin tones, then tap a variant. Tap ABC to return to typing. Only glyphs
+supported by your device are shown. If the smiley is hidden, set the utility
+key to Emoji in Keyboard settings.
 Predictive typing, swipe typing and dictation are not included.
 
 ### Keyboard size and feedback

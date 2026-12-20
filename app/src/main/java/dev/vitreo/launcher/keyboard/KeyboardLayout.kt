@@ -41,10 +41,7 @@ internal fun rows(layer: Layer, spanish: Boolean, digits: Boolean, type: Int, la
         return listOf("123","456","789").map { it.map(Char::toString) } +
             listOf(listOf(DELETE, "0", RETURN)) + if (extra.isEmpty()) emptyList() else listOf(extra)
     }
-    if (layer == Layer.Emoji) return listOf(
-        "😀 😂 🥹 😍 😘 🥰 😎 😅 🤣 😊", "😭 🤔 😢 😤 🤯 🙃 😉 😬 😴 🫠",
-        "👍 👏 🙏 🤝 💪 ❤️ 🔥 🎉 ✨ 💯", "ABC space ⌫ return"
-    ).map { it.split(" ") }
+    if (layer == Layer.Emoji) return listOf(listOf("ABC", SPACE, DELETE, RETURN))
     val lines = mutableListOf<List<String>>()
     fun line(keys: String) { lines.add(keys.map(Char::toString)) }
     when (layer) {

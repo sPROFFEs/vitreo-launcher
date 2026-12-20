@@ -75,3 +75,7 @@ regenerating the data and review upstream licensing before updating versions.
 LiteRT 2.5.0 also requires newer Kotlin metadata support. Upgrade it with
 the toolchain. Gradle wrapper version PRs are excluded because they replace
 the custom bootstrap and break the distribution checksum check.
+
+Regenerate the emoji groups with `python3 scripts/import_emoji.py /path/to/emoji-test.txt`
+using [Unicode Emoji 17.0](https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt).
+The source is separate from the FlorisBoard checkout.

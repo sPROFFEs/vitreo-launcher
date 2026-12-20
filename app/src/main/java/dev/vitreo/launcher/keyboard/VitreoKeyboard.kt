@@ -57,6 +57,11 @@ class VitreoKeyboard : InputMethodService() {
     override fun onCreateInputView(): View = KeyboardView(this).also {
         board = it
         it.input = ::press
+        // Emoji such as 🌐 are also keyboard control labels. Commit them literally.
+        it.insertEmoji = { emoji ->
+            doubleSpace.reset()
+            if (layer == Layer.Emoji) currentInputConnection?.commitText(emoji, 1)
+        }
         it.picker = ::picker
         it.chooseCandidate = { word ->
             if (code.isNotEmpty()) currentInputConnection?.commitText(word, 1)

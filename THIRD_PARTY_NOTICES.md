@@ -89,3 +89,10 @@ Telex rules and the Zhengma table from the default Han pack by waelwindows and
 moonbeamcelery. Vitreo converts the data to compact JSON, normalizes locale
 tags, adds alternate profiles and splits the Zhengma table by first key.
 See the [license](app/src/main/assets/licenses/Apache-2.0.txt).
+
+## Unicode emoji data
+
+Vitreo groups the fully qualified sequences from the
+[Unicode Emoji 17.0 keyboard data](https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt)
+by category and skin tone. © 2025 Unicode, Inc. The [Unicode License v3](app/src/main/assets/licenses/Unicode-3.0.txt)
+is included in the app. Android supplies the emoji artwork.
