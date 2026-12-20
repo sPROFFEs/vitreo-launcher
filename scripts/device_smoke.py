@@ -76,10 +76,19 @@ def passed_tests(directory: Path) -> int:
     return total
 
 def read_ui(output: Path, name: str) -> ET.Element:
-    adb("shell", "uiautomator", "dump", "/sdcard/vitreo-smoke.xml")
+    remote = "/sdcard/vitreo-smoke.xml"
     path = output / f"{name}.xml"
-    adb("pull", "/sdcard/vitreo-smoke.xml", str(path))
-    return ET.parse(path).getroot()
+    # UIAutomator can exit successfully without writing a file during transitions.
+    for attempt in range(3):
+        adb("shell", "rm", "-f", remote)
+        try:
+            adb("shell", "uiautomator", "dump", remote)
+            adb("pull", remote, str(path))
+            return ET.parse(path).getroot()
+        except (RuntimeError, ET.ParseError):
+            if attempt == 2:
+                raise
+            time.sleep(.5)
 
 def has_launcher_text(root: ET.Element, expected: str) -> bool:
     return any(node.get("package") == PACKAGE and node.get("text") == expected for node in root.iter("node"))
@@ -294,9 +303,7 @@ def main() -> None:
             raise RuntimeError("Optimized Preview exited after launch.")
         adb("shell", "input", "keyevent", "KEYCODE_HOME")
         time.sleep(2)
-        adb("shell", "uiautomator", "dump", "/sdcard/vitreo-smoke.xml")
-        adb("pull", "/sdcard/vitreo-smoke.xml", str(output / "window.xml"))
-        nodes = ET.parse(output / "window.xml").getroot().iter("node")
+        nodes = read_ui(output, "window").iter("node")
         if not any(n.get("package") == PACKAGE and n.get("text") == "Search" for n in nodes):
             raise RuntimeError("The optimized launcher UI is not visible after the HOME key.")
         screenshot = subprocess.check_output(["adb", "exec-out", "screencap", "-p"], timeout=60)

@@ -1,14 +1,33 @@
 """Emulator preflight must never suppress a product ANR or alter a personal device."""
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from device_smoke import prepare_emulator_home
+from device_smoke import prepare_emulator_home, read_ui
 
 
 class EmulatorUiTests(unittest.TestCase):
+    def test_retry_missing_dump_without_reusing_an_old_window(self):
+        pulls = 0
+        def shell(*args):
+            nonlocal pulls
+            if args[0] == "pull":
+                pulls += 1
+                if pulls == 1:
+                    raise RuntimeError("no remote file")
+                Path(args[-1]).write_text("<hierarchy/>")
+        with TemporaryDirectory() as output, patch("device_smoke.adb", side_effect=shell) as device, patch("device_smoke.time.sleep"):
+            self.assertEqual(read_ui(Path(output), "window").tag, "hierarchy")
+            self.assertEqual(sum(call.args[1] == "rm" for call in device.call_args_list), 2)
+
+    def test_persistent_missing_dump_still_fails(self):
+        with patch("device_smoke.adb", side_effect=["", "", RuntimeError("missing")] * 3), patch("device_smoke.time.sleep"):
+            with self.assertRaisesRegex(RuntimeError, "missing"):
+                read_ui(Path("."), "window")
+
     def test_stock_home_uses_complete_focus_dump_and_waits_for_stability(self):
         component = 'com.google.android.apps.nexuslauncher/.NexusLauncherActivity'
         def shell(*args):
