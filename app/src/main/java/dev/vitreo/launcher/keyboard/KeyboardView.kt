@@ -28,6 +28,8 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
     private var palette = colors(1)
     private var cyber = false
     private var shift = Shift.Off
+    private var sizing = KeyboardSizing()
+    private var privateField = false
     private var options = KeyboardOptions.read(context)
     private lateinit var language: Language
     private var candidates: LinearLayout? = null
@@ -42,7 +44,7 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
         setPadding(dp(2), dp(6), dp(2), dp(6))
         setOnApplyWindowInsetsListener { _, insets ->
             val nav = insets.getInsets(WindowInsets.Type.navigationBars())
-            setPadding(dp(2) + nav.left, dp(6), dp(2) + nav.right, dp(6) + nav.bottom)
+            setPadding(dp(2) + nav.left, dp(6), dp(2) + nav.right, dp(6 + sizing.bottom) + nav.bottom)
             insets
         }
     }
@@ -54,13 +56,17 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
         super.onDetachedFromWindow()
     }
 
-    fun render(config: KeyboardOptions, language: Language, layer: Layer, type: Int, action: String, caps: Shift) {
+    fun render(config: KeyboardOptions, language: Language, layer: Layer, type: Int, action: String, caps: Shift, sensitive: Boolean) {
         cancelGestures()
         cancelTouches.clear()
         letters.clear()
         shiftKey = null
         removeAllViews()
         options = config
+        privateField = sensitive
+        val landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        sizing = if (landscape) config.landscape else config.portrait
+        requestApplyInsets()
         this.language = language
         val spanish = language.profile.locale.language == "es"
         val style = config.resolvedStyle(context)
@@ -74,29 +80,45 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
             addView(HorizontalScrollView(context).apply { addView(strip) }, LayoutParams.MATCH_PARENT, dp(42))
         }
         val lines = rows(layer, spanish, config.digits, type, language)
-        val limit = resources.configuration.screenHeightDp * 0.60 / lines.size
-        val height = dp(min(config.height, limit.toInt().coerceAtLeast(32)))
-        for (keys in lines) {
+        val height = dp(keyHeight(sizing, landscape, resources.configuration.screenHeightDp, lines.size, candidates != null))
+        for ((rowIndex, original) in lines.withIndex()) {
+            val keys = when (config.utility) {
+                1 -> original.map { if (it == EMOJI) "," else it }
+                2 -> original.filterNot { it == EMOJI }
+                else -> original
+            }
             val row = LinearLayout(context).apply { isBaselineAligned = false }
             addView(row, LayoutParams(LayoutParams.MATCH_PARENT, height))
             fun add(view: View, weight: Float) = row.addView(view, LayoutParams(0, LayoutParams.MATCH_PARENT, weight))
-            if (keys.size == 9 && SHIFT !in keys) add(Space(context), .5f)
-            for (key in keys) {
-                val weight = when (key) {
-                    SHIFT, DELETE, "#+=", "123" -> if (keys.size == 7 && DELETE in keys) 2.5f else 1.5f
-                    "ABC" -> 1.5f
-                    SPACE -> if (keys.size > 5) 3.2f else 4.7f
-                    RETURN -> if (layer == Layer.Pad) 1f else 2.3f
-                    else -> 1f
-                }
+            fun weight(key: String) = if (layer == Layer.Pad) 1f else when (key) {
+                SHIFT, DELETE, "#+=", "123" -> if (keys.size == 7 && DELETE in keys) 2.5f else 1.5f
+                "ABC" -> 1.5f
+                SPACE -> if (keys.size > 5) 3.2f else 4.7f
+                RETURN -> 2.3f
+                else -> 1f
+            }
+            val stagger = keys.size == 9 && SHIFT !in keys
+            val units = keys.fold(if (stagger) 1f else 0f) { sum, key -> sum + weight(key) }
+            val margin = units * (100 - config.width) / config.width
+            if (config.hand == 2) add(Space(context), margin)
+            if (stagger) add(Space(context), .5f)
+            for ((column, key) in keys.withIndex()) {
                 val label = when (key) {
                     RETURN -> action
-                    SPACE -> language.profile.locale.getDisplayLanguage(language.profile.locale).ifBlank { "IPA" }
+                    SPACE -> when {
+                        privateField && config.privateIndicator -> "Private"
+                        config.spaceLabel == 2 -> ""
+                        config.spaceLabel == 1 -> if (spanish) "espacio" else "space"
+                        else -> language.profile.locale.getDisplayLanguage(language.profile.locale).ifBlank { "IPA" }
+                    }
                     else -> key
                 }
-                add(makeKey(key, label, layer), if (layer == Layer.Pad) 1f else weight)
+                val hint = if (layer == Layer.Letters && RETURN !in keys && key != SHIFT && key != DELETE)
+                    hintFor(config, rowIndex - (if (config.digits) 1 else 0), column - (if (SHIFT in keys) 1 else 0)) else null
+                add(makeKey(key, label, layer, hint), weight(key))
             }
-            if (keys.size == 9 && SHIFT !in keys) add(Space(context), .5f)
+            if (stagger) add(Space(context), .5f)
+            if (config.hand == 1) add(Space(context), margin)
         }
         updateShift(caps, force = true)
     }
@@ -125,7 +147,8 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
     fun updateShift(value: Shift, force: Boolean = false) {
         if (!force && shift == value) return
         shift = value
-        for ((key, view) in letters) view.text = if (value == Shift.Off) key else language.upper(key)
+        for ((key, view) in letters) view.text = if (value != Shift.Off || (options.fixedCaps && key.singleOrNull()?.isLowerCase() == true))
+            language.upper(key) else key
         shiftKey?.let {
             it.text = if (value == Shift.Locked) "⇪" else "⇧"
             it.setTextColor(if (value == Shift.Off) palette.ink else Color.BLACK)
@@ -134,7 +157,7 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
         }
     }
 
-    private fun makeKey(key: String, label: String, layer: Layer): TextView {
+    private fun makeKey(key: String, label: String, layer: Layer, hint: String?): TextView {
         val special = key != SPACE && (key.length > 1 || key in listOf(SHIFT, DELETE, EMOJI)) &&
             (layer != Layer.Emoji || key in listOf("ABC", RETURN, DELETE))
         val primary = key == RETURN && label !in listOf("return", "intro")
@@ -144,7 +167,7 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
             else -> palette.key
         }
         val icon = key == SHIFT || key == DELETE || key == PICKER || key == EMOJI
-        val tile = if (icon) ControlKey(context, key) else TextView(context)
+        val tile = if (icon) ControlKey(context, key) else if (hint != null) HintKey(context, hint) else TextView(context)
         tile.apply {
             gravity = Gravity.CENTER
             maxLines = 1
@@ -154,7 +177,7 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
                 key == PICKER || layer == Layer.Emoji -> 21f
                 else -> 24f
             }
-            setAutoSizeTextTypeUniformWithConfiguration(10, (textSize / resources.displayMetrics.density).toInt().coerceIn(12, 27),
+            setAutoSizeTextTypeUniformWithConfiguration(10, (textSize / resources.displayMetrics.density * sizing.font / 100).roundToInt().coerceIn(11, 40),
                 1, android.util.TypedValue.COMPLEX_UNIT_DIP)
             if (cyber && layer != Layer.Emoji) typeface = Typeface.MONOSPACE
             setTextColor(when {
@@ -163,10 +186,12 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
                 else -> palette.ink
             })
             val inset = dp(options.gap) / 2
-            background = InsetDrawable(surface(fill, special), inset, dp(4), inset, dp(4))
-            setPadding(0, 0, 0, 0)
+            val vertical = dp(options.vertical) / 2
+            background = InsetDrawable(surface(fill, special), inset, vertical, inset, vertical)
+            setPadding(inset, vertical, inset, vertical)
             elevation = if (cyber) 0f else dp(1).toFloat()
             contentDescription = when (key) {
+                SPACE -> "Space"
                 DELETE -> "Backspace"
                 SHIFT -> "Shift"
                 PICKER -> "Change keyboard"
@@ -177,18 +202,43 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
         if (key == SHIFT) shiftKey = tile
         if (layer == Layer.Letters && !icon && key !in listOf(SPACE, RETURN, "123")) letters.add(key to tile)
         // The entire cell receives touches, including the visual gutter around the cap.
-        return tile.also { bind(it, key) }
+        return tile.also { bind(it, key, hint) }
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun bind(tile: TextView, key: String) {
+    private fun bind(tile: TextView, key: String, hint: String?) {
         var held = false
         var anchor = 0f
         var popup: PopupWindow? = null
         var strip: LinearLayout? = null
         var left = 0
         var choice = 0
-        val accents = language.alternatives(key)
+        val accents = when {
+            hint == null -> language.alternatives(key)
+            !options.mergeHints -> listOf(hint)
+            else -> (listOf(hint) + language.alternatives(key)).distinct()
+        }
+        fun preview() {
+            if (!options.preview || privateField || key.codePointCount(0, key.length) != 1 ||
+                key in listOf(SHIFT, DELETE, EMOJI, PICKER) || !tile.isAttachedToWindow) return
+            val location = IntArray(2)
+            tile.getLocationOnScreen(location)
+            val cap = TextView(context).apply {
+                background = surface(palette.key, false)
+                gravity = Gravity.CENTER
+                text = tile.text
+                textSize = 31f
+                setTextColor(palette.ink)
+            }
+            val w = max(dp(44), tile.width)
+            popup = PopupWindow(cap, w, dp(58), false).apply {
+                isTouchable = false
+                setIsLaidOutInScreen(true)
+                elevation = dp(6).toFloat()
+                val x = (location[0] + (tile.width - w) / 2).coerceIn(0, (resources.displayMetrics.widthPixels - w).coerceAtLeast(0))
+                showAtLocation(tile, Gravity.TOP or Gravity.LEFT, x, location[1] - dp(57))
+            }
+        }
         fun haptic() {
             if (options.haptic) tile.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         }
@@ -203,6 +253,7 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
         val hold = Runnable {
             if (!tile.isPressed) return@Runnable
             held = true
+            popup?.dismiss()
             haptic()
             if (key == PICKER) {
                 picker()
@@ -248,6 +299,7 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
             popup = null
         }
         cancelTouches.add(::reset)
+        tile.isSoundEffectsEnabled = options.sounds && !privateField
         tile.setOnClickListener { input(key) }
         tile.setOnTouchListener { _, event ->
             when (event.actionMasked) {
@@ -258,6 +310,8 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
                     tile.isPressed = true
                     tile.alpha = .56f
                     haptic()
+                    if (options.sounds && !privateField && key == DELETE) tile.playSoundEffect(SoundEffectConstants.CLICK)
+                    preview()
                     when {
                         key == DELETE -> {
                             input(DELETE)

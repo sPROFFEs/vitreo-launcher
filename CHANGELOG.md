@@ -9,6 +9,8 @@
   kana, Telex y candidatos chinos mediante Zhengma.
 - Temas claro, oscuro y Cyberpunk, altura, separación, fila numérica,
   vibración y desplazamiento del cursor con la barra espaciadora.
+- Tamaño, tipografía y margen inferior independientes en vertical y horizontal,
+  modo a una mano, símbolos secundarios, vista previa y sonido opcional.
 - Actualizadas las acciones de compilación y la dependencia JSON de pruebas.
 
 ## 0.10.20

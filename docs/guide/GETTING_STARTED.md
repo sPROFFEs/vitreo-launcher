@@ -70,3 +70,21 @@ period and hold delay. Reopen the keyboard to apply changes. Hold Space and
 drag horizontally to move the cursor, hold a vowel and slide for accents,
 or double-tap Shift for Caps Lock. The emoji panel is a small selection.
 Predictive typing, swipe typing and dictation are not included.
+
+### Keyboard size and feedback
+
+Choose **Portrait** or **Landscape** in Size & position to adjust height
+and letter size (50–150%) and add a bottom offset (0–60 dp) independently.
+Vitreo limits row height on small screens to keep the editor visible. Enable
+the landscape full-screen editor if desired and the target app allows it.
+Set horizontal and vertical gaps separately (0–10 dp). One-handed mode
+aligns the keys left or right at 70–90% of the available width.
+
+Choose what appears on Space, whether Space leaves the symbols layer and
+whether to show Emoji, a comma or neither next to it. Enable number or
+symbol hints to insert them with a long press. Turning off merged hints
+gives the hinted character priority over accents. Number hints hide when
+the dedicated number row is enabled. Adjust the hold time (100–700 ms),
+key previews, haptics, click sounds and capital labels under Keyboard.
+Previews and click sounds are disabled for password and private editors.
+Resetting the keyboard appearance and typing preferences keeps your languages.

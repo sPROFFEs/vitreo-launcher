@@ -23,6 +23,17 @@ internal fun enterAction(options: Int): Int {
     return options and E.IME_MASK_ACTION
 }
 
+internal fun privateEditor(type: Int, options: Int): Boolean {
+    if (options and E.IME_FLAG_NO_PERSONALIZED_LEARNING != 0) return true
+    val variation = type and T.TYPE_MASK_VARIATION
+    return when (type and T.TYPE_MASK_CLASS) {
+        T.TYPE_CLASS_NUMBER -> variation == T.TYPE_NUMBER_VARIATION_PASSWORD
+        T.TYPE_CLASS_TEXT -> variation in listOf(T.TYPE_TEXT_VARIATION_PASSWORD,
+            T.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, T.TYPE_TEXT_VARIATION_WEB_PASSWORD)
+        else -> false
+    }
+}
+
 class VitreoKeyboard : InputMethodService() {
     private var board: KeyboardView? = null
     private lateinit var config: KeyboardOptions
@@ -36,10 +47,12 @@ class VitreoKeyboard : InputMethodService() {
     private var dictionary: Pair<Char, JSONObject>? = null
     private var lastShift = 0L
     private var lastSpace = 0L
+    private var sensitive = false
     private var type = 0
     private var action = E.IME_ACTION_NONE
 
-    override fun onEvaluateFullscreenMode() = false
+    override fun onEvaluateFullscreenMode() =
+        keyboardPrefs().getBoolean("fullscreen", false) && super.onEvaluateFullscreenMode()
 
     override fun onCreateInputView(): View = KeyboardView(this).also {
         board = it
@@ -61,6 +74,7 @@ class VitreoKeyboard : InputMethodService() {
         super.onStartInputView(info, restarting)
         config = KeyboardOptions.read(this)
         type = info.inputType
+        sensitive = privateEditor(type, info.imeOptions)
         action = enterAction(info.imeOptions)
         layer = initialLayer(type)
         lastShift = 0
@@ -159,7 +173,7 @@ class VitreoKeyboard : InputMethodService() {
             E.IME_ACTION_DONE -> if (spanish) "OK" else "Done"
             else -> if (spanish) "intro" else "return"
         }
-        board?.render(config, language, layer, type, label, shift)
+        board?.render(config, language, layer, type, label, shift, sensitive)
     }
 
     private fun updateCaps() {
@@ -227,7 +241,7 @@ class VitreoKeyboard : InputMethodService() {
                     }
                 } else connection.commitText(text, 1)
                 updateCaps()
-                if (key == SPACE && layer in listOf(Layer.Numbers, Layer.Symbols)) {
+                if (config.spaceReturns && key == SPACE && layer in listOf(Layer.Numbers, Layer.Symbols)) {
                     layer = Layer.Letters
                     render()
                 }

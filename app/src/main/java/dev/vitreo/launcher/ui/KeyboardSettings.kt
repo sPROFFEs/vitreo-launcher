@@ -9,7 +9,7 @@ import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.OutlinedTextField
+import dev.vitreo.launcher.keyboard.KeyboardSizing
 import androidx.compose.material3.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -77,24 +77,79 @@ internal fun KeyboardSettings() {
         IosSegmented(listOf("Home", "Light", "Dark", "Cyber"), config.style, Modifier.padding(12.dp)) {
             save(config.copy(style = it))
         }
-        SettingsSlider("Row height", config.height.toFloat(), "${config.height} dp", 44f..66f) {
-            save(config.copy(height = it.roundToInt()))
-        }
-        SettingsSlider("Key spacing", config.gap.toFloat(), "${config.gap} dp", 2f..9f) {
-            save(config.copy(gap = it.roundToInt()))
-        }
-        IosToggleRow("Number row", config.digits) { save(config.copy(digits = it)) }
     }
-    SettingsFootnote("Home follows your launcher theme. Light and Dark use the iOS style. Reopen the keyboard to apply changes.")
-    IosSectionLabel("Language & typing")
+    SettingsFootnote("Home follows your launcher theme. Reopen the keyboard to apply changes.")
+    IosSectionLabel("Language & layout")
     IosGroup {
         KeyboardLanguages()
+        IosDivider()
+        IosToggleRow("Number row", config.digits) { save(config.copy(digits = it)) }
+        IosToggleRow("Full-screen landscape editor", config.fullscreen) { save(config.copy(fullscreen = it)) }
+    }
+    var orientation by remember { mutableIntStateOf(0) }
+    val sizing = if (orientation == 0) config.portrait else config.landscape
+    fun resize(value: KeyboardSizing) {
+        save(if (orientation == 0) config.copy(portrait = value) else config.copy(landscape = value))
+    }
+    IosSectionLabel("Size & position")
+    IosGroup {
+        IosSegmented(listOf("Portrait", "Landscape"), orientation, Modifier.padding(12.dp)) { orientation = it }
+        SettingsSlider("Height", sizing.height.toFloat(), "${sizing.height}%", 50f..150f) {
+            resize(sizing.copy(height = it.roundToInt()))
+        }
+        SettingsSlider("Letter size", sizing.font.toFloat(), "${sizing.font}%", 50f..150f) {
+            resize(sizing.copy(font = it.roundToInt()))
+        }
+        SettingsSlider("Bottom offset", sizing.bottom.toFloat(), "${sizing.bottom} dp", 0f..60f) {
+            resize(sizing.copy(bottom = it.roundToInt()))
+        }
+        IosRow("Reset this orientation") { resize(KeyboardSizing()) }
+    }
+    SettingsFootnote("Height and letter size are limited to fit the screen. The bottom offset adds space above Android navigation.")
+    IosSectionLabel("Key spacing")
+    IosGroup {
+        SettingsSlider("Horizontal", config.gap.toFloat(), "${config.gap} dp", 0f..10f) {
+            save(config.copy(gap = it.roundToInt()))
+        }
+        SettingsSlider("Vertical", config.vertical.toFloat(), "${config.vertical} dp", 0f..10f) {
+            save(config.copy(vertical = it.roundToInt()))
+        }
+    }
+    IosSectionLabel("One-handed mode")
+    IosGroup {
+        IosSegmented(listOf("Full", "Left", "Right"), config.hand, Modifier.padding(12.dp)) { save(config.copy(hand = it)) }
+        if (config.hand != 0) SettingsSlider("Width", config.width.toFloat(), "${config.width}%", 70f..90f) {
+            save(config.copy(width = it.roundToInt()))
+        }
+    }
+    IosSectionLabel("Space bar label")
+    IosGroup {
+        IosSegmented(listOf("Language", "Space", "Blank"), config.spaceLabel, Modifier.padding(12.dp)) { save(config.copy(spaceLabel = it)) }
+        IosToggleRow("Space returns to letters", config.spaceReturns) { save(config.copy(spaceReturns = it)) }
+        IosToggleRow("Private field indicator", config.privateIndicator) { save(config.copy(privateIndicator = it)) }
+    }
+    IosSectionLabel("Utility key")
+    IosGroup {
+        IosSegmented(listOf("Emoji", "Comma", "Off"), config.utility, Modifier.padding(12.dp)) { save(config.copy(utility = it)) }
+    }
+    IosSectionLabel("Key hints & feedback")
+    IosGroup {
+        if (!config.digits) IosToggleRow("Number hints", config.numberHints) { save(config.copy(numberHints = it)) }
+        IosToggleRow("Symbol hints", config.symbolHints) { save(config.copy(symbolHints = it)) }
+        IosToggleRow("Include accents with hints", config.mergeHints) { save(config.copy(mergeHints = it)) }
+        IosToggleRow("Key previews", config.preview) { save(config.copy(preview = it)) }
+        IosToggleRow("Key sounds", config.sounds) { save(config.copy(sounds = it)) }
         IosToggleRow("Haptic feedback", config.haptic) { save(config.copy(haptic = it)) }
-        IosToggleRow("Auto-capitalization", config.autoCaps) { save(config.copy(autoCaps = it)) }
-        IosToggleRow("Double-space period", config.doubleSpace) { save(config.copy(doubleSpace = it)) }
-        SettingsSlider("Long press", config.delay.toFloat(), "${config.delay} ms", 200f..600f) {
+        SettingsSlider("Long press", config.delay.toFloat(), "${config.delay} ms", 100f..700f) {
             save(config.copy(delay = it.roundToInt()))
         }
+    }
+    IosSectionLabel("Typing")
+    IosGroup {
+        IosToggleRow("Always show capital letters", config.fixedCaps) { save(config.copy(fixedCaps = it)) }
+        IosToggleRow("Auto-capitalization", config.autoCaps) { save(config.copy(autoCaps = it)) }
+        IosToggleRow("Double-space period", config.doubleSpace) { save(config.copy(doubleSpace = it)) }
+        IosRow("Reset keyboard appearance & typing") { save(KeyboardOptions()) }
     }
     SettingsFootnote("Hold Space and slide to move the cursor. Hold a letter for accents. Double-tap Shift for Caps Lock. Tap the globe to cycle languages. Hold it for the Android keyboard picker.")
 }

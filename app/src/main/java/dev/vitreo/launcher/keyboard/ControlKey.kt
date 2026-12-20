@@ -71,3 +71,17 @@ internal class ControlKey(context: Context, private val key: String) : TextView(
         canvas.restore()
     }
 }
+
+@android.annotation.SuppressLint("AppCompatCustomView")
+internal class HintKey(context: Context, private val hint: String) : TextView(context) {
+    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.RIGHT }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val density = resources.displayMetrics.density
+        ink.textSize = min(10 * density, height * .21f)
+        ink.color = currentTextColor
+        ink.alpha = 165
+        val bounds = background.bounds
+        canvas.drawText(hint, bounds.right - 4 * density, bounds.top + ink.textSize, ink)
+    }
+}
