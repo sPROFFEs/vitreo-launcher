@@ -154,17 +154,34 @@ class NotificationIslandDeviceTest {
         post("Centre-close")
         await { SystemBridge.state.value.notices.any { it.title=="Centre-close" } }
         val exiting=inspect { checkNotNull(islandView()) }
-        shell("am broadcast -n dev.vitreo.fixture.uninstall/.OverlayReceiver --es operation notice --ez cancel true")
-        await { !NotificationIsland.status.value.visible }
-        await { inspect { exiting.isAttachedToWindow && exiting.scaleX in .03f..0.95f } }
-        inspect {
-            assertEquals(1f,exiting.scaleY,0f)
-            val flags=(exiting.layoutParams as android.view.WindowManager.LayoutParams).flags
-            assertTrue(flags and android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE!=0)
-            assertTrue(flags and android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE!=0)
+        // A synchronous broadcast can return after the entire 180ms exit.
+        // Observe frames before cancellation and replace the window on the UI thread.
+        val sampled = java.util.concurrent.atomic.AtomicReference<Result<Unit>?>()
+        val observer = object : Runnable {
+            override fun run() {
+                if (!exiting.isAttachedToWindow) return
+                if (NotificationIsland.status.value.visible || exiting.scaleX !in .03f..0.95f) {
+                    exiting.postOnAnimation(this)
+                    return
+                }
+                sampled.set(runCatching {
+                    assertEquals(1f, exiting.scaleY, 0f)
+                    val flags = (exiting.layoutParams as android.view.WindowManager.LayoutParams).flags
+                    assertTrue(flags and android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
+                    assertTrue(flags and android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
+                    assertTrue(NotificationIsland.preview(context))
+                    assertFalse(exiting.isAttachedToWindow)
+                })
+            }
         }
-        // A replacement during exit must remove the retiring surface before attaching its own.
-        main { assertTrue(NotificationIsland.preview(context));assertFalse(exiting.isAttachedToWindow) }
+        main { exiting.postOnAnimation(observer) }
+        try {
+            shell("am broadcast -n dev.vitreo.fixture.uninstall/.OverlayReceiver --es operation notice --ez cancel true")
+            await { sampled.get() != null }
+            checkNotNull(sampled.get()).getOrThrow()
+        } finally {
+            main { exiting.removeCallbacks(observer) }
+        }
         shell("input keyevent KEYCODE_SLEEP")
         try { await { !NotificationIsland.status.value.visible && inspect {
             android.view.inspector.WindowInspector.getGlobalWindowViews().none {

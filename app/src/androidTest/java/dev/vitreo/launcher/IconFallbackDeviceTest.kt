@@ -46,7 +46,17 @@ class IconFallbackDeviceTest {
         }
         for (style in 0..3) {
             compose.runOnIdle { mode.intValue = style }
-            val pixels = compose.onNodeWithTag("icon_art:$id").captureToImage().toPixelMap()
+            val node = compose.onNodeWithTag("icon_art:$id")
+            // WindowCapture forces a redraw with a fixed 2s limit. Retry only that
+            // operation on a busy emulator, never a failed pixel comparison.
+            val image = try {
+                node.captureToImage()
+            } catch (timeout: androidx.compose.ui.test.ComposeTimeoutException) {
+                if (timeout.stackTrace.none { it.methodName == "forceRedraw" }) throw timeout
+                compose.waitForIdle()
+                node.captureToImage()
+            }
+            val pixels = image.toPixelMap()
             assertEquals("Original icon artwork in style $style", Color(blue), pixels[pixels.width / 2, pixels.height / 2])
         }
     }
