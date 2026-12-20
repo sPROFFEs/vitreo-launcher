@@ -46,7 +46,7 @@ class VitreoKeyboard : InputMethodService() {
     private var code = ""
     private var dictionary: Pair<Char, JSONObject>? = null
     private var lastShift = 0L
-    private var lastSpace = 0L
+    private val doubleSpace = DoubleSpaceShortcut()
     private var sensitive = false
     private var type = 0
     private var action = E.IME_ACTION_NONE
@@ -78,7 +78,7 @@ class VitreoKeyboard : InputMethodService() {
         action = enterAction(info.imeOptions)
         layer = initialLayer(type)
         lastShift = 0
-        lastSpace = 0
+        doubleSpace.reset()
         shift = Shift.Off
         clearCode()
         val byId = catalog.profiles.associateBy { it.id }
@@ -188,8 +188,7 @@ class VitreoKeyboard : InputMethodService() {
         val connection = currentInputConnection ?: return
         val now = SystemClock.uptimeMillis()
         val secondShift = now - lastShift < 350 && lastShift != 0L
-        val secondSpace = now - lastSpace < 350 && lastSpace != 0L
-        lastSpace = if (key == SPACE && !secondSpace) now else 0
+        val secondSpace = doubleSpace.onKey(key, now)
         lastShift = if (key == SHIFT && !secondShift) now else 0
         when (key) {
             PICKER -> nextLanguage()
