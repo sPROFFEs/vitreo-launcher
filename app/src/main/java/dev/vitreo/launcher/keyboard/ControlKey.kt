@@ -81,7 +81,7 @@ internal class HintKey(context: Context, private val hint: String) : TextView(co
         ink.textSize = min(10 * density, height * .21f)
         ink.color = currentTextColor
         ink.alpha = 165
-        val bounds = background.bounds
-        canvas.drawText(hint, bounds.right - 4 * density, bounds.top + ink.textSize, ink)
+        val bounds = (background as android.graphics.drawable.InsetDrawable).drawable?.bounds ?: return
+        canvas.drawText(hint, bounds.right - 3 * density, bounds.top + ink.textSize + density, ink)
     }
 }
