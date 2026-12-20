@@ -9,7 +9,7 @@
 | JDK | 17 in CI; local builds also verified with 21 |
 | Android SDK / build tools | Platform 35 / 35.0.0, plus platform-tools |
 | Android Gradle Plugin / Gradle | 8.9.2 / 8.11.1 |
-| Kotlin / Compose plugin | 2.1.20 |
+| Kotlin / Compose plugin | 2.1.21 |
 | Compose BOM | 2025.04.01 |
 | Minimum / target Android API | 31 / 35 |
 | Python | 3.10+ for bootstrap and repository checks |
@@ -71,3 +71,7 @@ The offline tables are checked in. To rebuild them, check out FlorisBoard
 v0.5.2 separately and run `python3 scripts/import_keyboard.py /path/to/florisboard`.
 The importer only reads the local checkout. Run the keyboard JVM tests after
 regenerating the data and review upstream licensing before updating versions.
+
+LiteRT 2.5.0 also requires newer Kotlin metadata support. Upgrade it with
+the toolchain. Gradle wrapper version PRs are excluded because they replace
+the custom bootstrap and break the distribution checksum check.
