@@ -63,7 +63,7 @@ fun LockScreenSettingsPage(a: Appearance, onAppearance: (Appearance) -> Unit, on
         }
     }
     LockFootnote(error ?: "Optional and off by default. Android / GrapheneOS keeps your PIN, password, fingerprint and security features. Vitreo never reads or stores your credentials.")
-    LockFootnote("Fingerprint shortcut is optional and hidden by default. It opens the real Android lock screen, where GrapheneOS decides whether fingerprint or a PIN is available. Hiding it keeps swipe and PIN unlock available.")
+    LockFootnote("Turn on Fingerprint shortcut to tap the icon or swipe up over the clock for the Android lock screen. Touch the sensor when Android shows it. Android may still require your PIN. Use PIN or password opens credential entry directly.")
     if (error != null) IosGroup {
         IosRow("Choose default launcher", onClick = onSetHome); IosDivider()
         IosRow("Android security settings", onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) } })

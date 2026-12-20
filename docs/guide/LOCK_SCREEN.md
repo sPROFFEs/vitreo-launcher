@@ -56,8 +56,13 @@ navigation edge, or tap **Use PIN or password**. Android decides which
 credentials are available. Cancelling leaves the device locked; success removes
 Vitreo's separate surface task and returns to the previous app.
 
-**Fingerprint shortcut** is optional and hidden by default. **System unlock**
-hands the screen to Android's real keyguard and fingerprint/credential interface.
+**Fingerprint shortcut** is off by default. Enable it under **Settings → Lock
+Screen** to hand control to Android by tapping the fingerprint button or
+swiping up over the clock. Touch the actual sensor when Android shows it.
+**Use PIN or password** still requests credential entry directly. Opening a
+notification also uses Android's authentication flow so the destination can be
+opened after a successful unlock. Android may require a PIN even with an
+enrolled fingerprint.
 Vitreo does not read fingerprints, skin the sensor UI or infer which factor
 unlocked the phone. A synchronized fingerprint-read animation is not implemented.
 System / Emergency, the top lock button and Back also expose the native keyguard.

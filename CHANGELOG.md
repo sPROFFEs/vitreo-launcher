@@ -1,5 +1,15 @@
 # Cambios
 
+## 0.11.1
+
+- El teclado conserva la primera letra de cada palabra al escribir rápido.
+  Solo dos espacios consecutivos activan el atajo de punto.
+- Con Fingerprint shortcut activo, deslizar hacia arriba sobre el reloj o
+  tocar el acceso ampliado muestra la pantalla nativa de Android. El sistema
+  decide si admite huella. El botón de PIN sigue disponible.
+- Vitreo descarta los avisos de encendido pendientes al volver al bloqueo
+  nativo y conserva la notificación elegida durante la autenticación.
+
 ## 0.11.0
 
 - Vitreo Keyboard opcional en el mismo APK. Se habilita y selecciona desde

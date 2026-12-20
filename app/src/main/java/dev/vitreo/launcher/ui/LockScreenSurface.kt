@@ -144,7 +144,10 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
     var dragSettle by remember { mutableStateOf<Job?>(null) }
     val glassShaderReady = rememberGlassShaderReadiness { active && !busy && arrival.value >= .999f && drag.floatValue <= .001f }
     val scope = rememberCoroutineScope()
-    val onCurrentUnlock by rememberUpdatedState(onUnlock)
+    // A dismissal request can open Android's credential entry directly. When the
+    // fingerprint shortcut is enabled, let the native lock screen offer its sensors.
+    val systemHandoff = onSystemUnlock.takeIf { options.showSystemUnlock }
+    val onCurrentUnlock by rememberUpdatedState(systemHandoff ?: onUnlock)
     val unlockGesture = if (onEditClock != null) Modifier else Modifier.pointerInput(busy, appearance.reducedEffects) {
         val velocity = VelocityTracker()
         var distance = 0f
@@ -308,15 +311,19 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
                     }
                     if (onEditClock != null) Spacer(Modifier.height(96.dp)) else {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Outlined.KeyboardArrowUp, null, tint = Color.White.copy(alpha = .75f), modifier = Modifier.size(22.dp))
-                        Text(if (cyber) "SWIPE ABOVE // AUTHENTICATE" else "Swipe up in the clock area", color = Color.White.copy(alpha = .8f), fontSize = 13.sp)
-                        if (options.showSystemUnlock && onSystemUnlock != null) {
+                        if (systemHandoff != null) {
                             val fingerprint = remember(context) { context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_FINGERPRINT) }
-                            TextButton(onClick = onSystemUnlock, enabled = !busy, modifier = Modifier.testTag("lock_system_unlock")) {
-                                Icon(if (fingerprint) Icons.Outlined.Fingerprint else Icons.Outlined.Lock, null,
-                                    Modifier.size(24.dp), tint = if (cyber) palette.cyan else Color.White)
-                                Text("System unlock", Modifier.padding(start = 8.dp), color = Color.White)
+                            TextButton(onClick = systemHandoff, enabled = !busy,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp).then(unlockGesture).testTag("lock_system_unlock")) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(if (fingerprint) Icons.Outlined.Fingerprint else Icons.Outlined.Lock, null,
+                                        Modifier.size(36.dp), tint = if (cyber) palette.cyan else Color.White)
+                                    Text("Tap or swipe up for system unlock", color = Color.White, fontSize = 13.sp)
+                                }
                             }
+                        } else {
+                            Icon(Icons.Outlined.KeyboardArrowUp, null, tint = Color.White.copy(alpha = .75f), modifier = Modifier.size(22.dp))
+                            Text(if (cyber) "SWIPE ABOVE // AUTHENTICATE" else "Swipe up in the clock area", color = Color.White.copy(alpha = .8f), fontSize = 13.sp)
                         }
                     }
                     val notice = localMessage

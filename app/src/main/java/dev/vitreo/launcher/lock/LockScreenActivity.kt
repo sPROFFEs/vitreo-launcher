@@ -136,7 +136,7 @@ class LockScreenActivity : ComponentActivity() {
         }.getOrDefault(Appearance()) else null
         setContent {
             val current by LockScreenRuntime.appearance.collectAsState()
-            BackHandler { finishAndRemoveTask() }
+            BackHandler { showNativeLock() }
             var previewHint by rememberSaveable { mutableStateOf(false) }
             val shown = previewAppearance ?: current
             DisposableEffect(shown.homeStatusBar) {
@@ -150,11 +150,11 @@ class LockScreenActivity : ComponentActivity() {
             LockScreenSurface(shown, preview, busy,
                 failure ?: if (preview && previewHint) "Preview only. Android handles real authentication." else null,
                 onUnlock = { if (preview) previewHint = true else unlock() },
-                onSystemLock = { finishAndRemoveTask() },
-                onSystemUnlock = { if (preview) previewHint = true else finishAndRemoveTask() },
+                onSystemLock = ::showNativeLock,
+                onSystemUnlock = { if (preview) previewHint = true else showNativeLock() },
                 onCamera = { if (preview) previewHint = true else openSecureCamera() },
                 onEmergency = { if (preview) previewHint = true else openEmergency() },
-                onNotification = { key -> if (!preview) { pendingNotice = key; unlock() } })
+                onNotification = { key -> if (!preview) unlock(key) })
         }
     }
 
@@ -175,8 +175,16 @@ class LockScreenActivity : ComponentActivity() {
         }
     }
 
-    private fun unlock() {
+    private fun showNativeLock() {
+        if (isFinishing) return
+        if (!preview) LockScreenRuntime.handOff(this)
+        cancelAuthentication()
+        finishAndRemoveTask()
+    }
+
+    private fun unlock(noticeKey: String? = null) {
         if (authenticating || isFinishing) return
+        pendingNotice = noticeKey
         if (keyguard?.isDeviceLocked == false) { completeUnlock(); return }
         idleHandler.removeCallbacks(idleReturn)
         authenticating = true; busy = true; failure = null
@@ -210,7 +218,7 @@ class LockScreenActivity : ComponentActivity() {
     private fun openEmergency() {
         // Android exposes no public API for replacing the keyguard emergency dialer.
         // Hand back to the native screen, which owns emergency calls and medical information.
-        finishAndRemoveTask()
+        showNativeLock()
     }
 
     override fun onDestroy() {

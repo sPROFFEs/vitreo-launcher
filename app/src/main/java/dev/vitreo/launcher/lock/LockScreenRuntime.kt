@@ -116,6 +116,14 @@ object LockScreenRuntime {
         }, ContextCompat.RECEIVER_NOT_EXPORTED) }
     }
 
+    // A delayed wake broadcast must not cover the native sensor again after a
+    // deliberate handoff. The next SCREEN_OFF arms a fresh cycle.
+    internal fun handOff(activity: LockScreenActivity) {
+        if (surface?.get() !== activity) return
+        cycle++
+        wakeWindow.cancel()
+    }
+
     internal fun prepared(activity: LockScreenActivity) { surface = WeakReference(activity) }
     internal fun removed(activity: LockScreenActivity) { if (surface?.get() === activity) surface = null }
     internal fun canPresent(context: Context): Boolean = active.value && unavailableReason(context) == null &&

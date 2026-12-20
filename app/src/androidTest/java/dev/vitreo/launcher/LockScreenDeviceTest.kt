@@ -227,7 +227,19 @@ class LockScreenDeviceTest {
             lockActivity() == null && keyguard.isDeviceLocked && keyguard.isKeyguardLocked &&
                 instrumentation.uiAutomation.windows.any { it.isFocused && it.root?.packageName?.toString() == "com.android.systemui" }
         }
-        prepareAndWake(quick = true)
+        prepareAndWake(quick = true, systemUnlock = true)
+        val density = context.resources.displayMetrics.density
+        val gesture = compose.onNodeWithTag("lock_swipe").fetchSemanticsNode().boundsInRoot
+        val clock = compose.onNodeWithTag("lock_clock").fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithTag("lock_swipe").performTouchInput {
+            val start = Offset(center.x * .5f, (clock.bottom - gesture.top - 4f * density).coerceAtLeast(161f * density))
+            swipe(start, start - Offset(0f, 160f * density), 500)
+        }
+        await("fingerprint swipe hands control to the still-locked native keyguard") {
+            lockActivity() == null && keyguard.isDeviceLocked && keyguard.isKeyguardLocked &&
+                instrumentation.uiAutomation.windows.any { it.isFocused && it.root?.packageName?.toString() == "com.android.systemui" }
+        }
+        prepareAndWake(quick = true, systemUnlock = true)
         compose.onNodeWithTag("lock_unlock").performClick()
         awaitSystemAuth()
         shell("input keyevent KEYCODE_SLEEP")
