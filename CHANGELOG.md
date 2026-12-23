@@ -1,5 +1,13 @@
 # Cambios
 
+## 0.11.2
+
+- Las vistas previas y las variantes por pulsación larga aparecen sobre su tecla.
+- El teclado conserva la pulsación activa si la aplicación reinicia la conexión
+  con el mismo campo de texto.
+- La pestaña de emojis recientes guarda hasta 48 emojis con sus variantes.
+  El historial se oculta en campos privados y no registra lo que se escribe en ellos.
+
 ## 0.11.1
 
 - El panel de emojis reúne 3.944 secuencias de Unicode 17 en nueve categorías.

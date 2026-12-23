@@ -15,6 +15,16 @@ class EmojiPanelTest {
         for (entry in listOf("😀", "🌐", "👩‍💻", "🏳️‍🌈", "🇪🇸", "1️⃣", "❤️")) assertTrue(entry in all)
     }
 
+    @Test fun recentsAreUniqueAndKeepTheExactVariant() {
+        val history = listOf("👍", "🇪🇸", "👍🏽", "👩‍💻")
+        assertEquals(listOf("👍🏽", "👍", "🇪🇸", "👩‍💻"), rememberEmoji(history, "👍🏽"))
+    }
+
+    @Test fun recentsDropTheOldestEntryWhenFull() {
+        val history = groups.first().entries.take(48).map { it.first() }
+        assertEquals(listOf("🏁") + history.dropLast(1), rememberEmoji(history, "🏁"))
+    }
+
     @Test fun variantsStayWithTheirBase() {
         val people = groups.single { it.title == "People & Body" }.entries
         assertEquals(6, people.single { it.first() == "👍" }.size)

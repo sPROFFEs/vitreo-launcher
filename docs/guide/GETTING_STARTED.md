@@ -70,7 +70,9 @@ period and hold delay. Reopen the keyboard to apply changes. Hold Space and
 drag horizontally to move the cursor, hold a vowel and slide for accents,
 or double-tap Shift for Caps Lock. Tap the smiley to open the emoji panel, choose
 one of nine categories and scroll vertically. Hold an emoji to see available
-skin tones, then tap a variant. Tap ABC to return to typing. Only glyphs
+skin tones, then tap a variant. The clock tab shows up to 48 recently used
+emojis, including the variants you chose. Private fields hide the tab and skip
+recording. Tap ABC to return to typing. Only glyphs
 supported by your device are shown. If the smiley is hidden, set the utility
 key to Emoji in Keyboard settings.
 Predictive typing, swipe typing and dictation are not included.

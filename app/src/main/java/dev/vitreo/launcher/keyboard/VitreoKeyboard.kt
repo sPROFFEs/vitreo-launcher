@@ -36,6 +36,7 @@ internal fun privateEditor(type: Int, options: Int): Boolean {
 
 class VitreoKeyboard : InputMethodService() {
     private var board: KeyboardView? = null
+    private var visibleEditor: E? = null
     private lateinit var config: KeyboardOptions
     private var layer = Layer.Letters
     private var shift = Shift.Off
@@ -56,11 +57,12 @@ class VitreoKeyboard : InputMethodService() {
 
     override fun onCreateInputView(): View = KeyboardView(this).also {
         board = it
+        visibleEditor = null
         it.input = ::press
         // Emoji such as 🌐 are also keyboard control labels. Commit them literally.
         it.insertEmoji = { emoji ->
             doubleSpace.reset()
-            if (layer == Layer.Emoji) currentInputConnection?.commitText(emoji, 1)
+            layer == Layer.Emoji && currentInputConnection?.commitText(emoji, 1) == true
         }
         it.picker = ::picker
         it.chooseCandidate = { word ->
@@ -77,7 +79,19 @@ class VitreoKeyboard : InputMethodService() {
 
     override fun onStartInputView(info: E, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        config = KeyboardOptions.read(this)
+        val options = KeyboardOptions.read(this)
+        val previous = visibleEditor
+        visibleEditor = info
+        if (restarting && previous != null && previous.packageName == info.packageName &&
+            previous.fieldId == info.fieldId && previous.inputType == info.inputType &&
+            previous.imeOptions == info.imeOptions && config == options) {
+            // Some editors restart their connection during typing. Keep the existing key views
+            // and the active gesture while resetting composition for the new connection.
+            clearCode()
+            updateCaps()
+            return
+        }
+        config = options
         type = info.inputType
         sensitive = privateEditor(type, info.imeOptions)
         action = enterAction(info.imeOptions)
@@ -163,6 +177,7 @@ class VitreoKeyboard : InputMethodService() {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        visibleEditor = null
         clearCode()
         board?.cancelGestures()
         super.onFinishInputView(finishingInput)
