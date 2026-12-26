@@ -125,6 +125,7 @@ internal fun KeyboardSettings() {
     IosSectionLabel("Space bar label")
     IosGroup {
         IosSegmented(listOf("Language", "Space", "Blank"), config.spaceLabel, Modifier.padding(12.dp)) { save(config.copy(spaceLabel = it)) }
+        IosToggleRow("Offline word suggestions", config.predictions) { save(config.copy(predictions = it)) }
         IosToggleRow("Space returns to letters", config.spaceReturns) { save(config.copy(spaceReturns = it)) }
         IosToggleRow("Private field indicator", config.privateIndicator) { save(config.copy(privateIndicator = it)) }
     }

@@ -20,7 +20,8 @@ class KeyboardLayoutTest {
     @Test fun padsRespectFieldConstraints() {
         val number = T.TYPE_CLASS_NUMBER
         fun pad(type: Int) = rows(initialLayer(type), false, false, type).flatten()
-        assertFalse("." in pad(number))
+        assertTrue(pad(number).containsAll(listOf(".", ",", "+", "-", "*", "/", "=", "%")))
+        assertFalse("." in pad(number or T.TYPE_NUMBER_VARIATION_PASSWORD))
         assertTrue("." in pad(number or T.TYPE_NUMBER_FLAG_DECIMAL))
         assertTrue("-" in pad(number or T.TYPE_NUMBER_FLAG_SIGNED))
         assertTrue("+" in pad(T.TYPE_CLASS_PHONE))

@@ -68,14 +68,22 @@ Hangul and Telex composition. Choose Home, Light, Dark or Cyber.
 Adjust the number row, spacing, height, haptics, capitalization, double-space
 period and hold delay. Reopen the keyboard to apply changes. Hold Space and
 drag horizontally to move the cursor, hold a vowel and slide for accents,
-or double-tap Shift for Caps Lock. Tap the smiley to open the emoji panel, choose
-one of nine categories and scroll vertically. Hold an emoji to see available
+or double-tap Shift for Caps Lock. Tap the smiley to open Recents. Choose
+one of the nine emoji categories and scroll vertically. Hold an emoji to see available
 skin tones, then tap a variant. The clock tab shows up to 48 recently used
 emojis, including the variants you chose. Private fields hide the tab and skip
 recording. Tap ABC to return to typing. Only glyphs
 supported by your device are shown. If the smiley is hidden, set the utility
 key to Emoji in Keyboard settings.
-Predictive typing, swipe typing and dictation are not included.
+
+**Offline word suggestions** offers completions and common next words in
+English and Spanish. Tap a suggestion to insert it and a space. The keyboard
+can also complete words from the current field using up to 192 preceding
+characters. This text stays in memory. Private fields and fields that disable
+suggestions skip prediction. Turn suggestions off in Settings → Keyboard.
+
+Tap **123** for decimal separators and arithmetic operators. Numeric fields
+can restrict which symbols the app accepts. PIN entry keeps a digits-only pad.
 
 ### Keyboard size and feedback
 

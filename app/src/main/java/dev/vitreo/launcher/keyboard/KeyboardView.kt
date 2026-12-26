@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.*
 import android.graphics.drawable.InsetDrawable
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.view.*
 import android.widget.*
@@ -53,6 +52,15 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
         }
     }
 
+    // Reserve drawing room above the top row. The service excludes it from app
+    // and touch insets, so the transparent area belongs to the underlying editor.
+    val previewRoom = dp(60)
+    fun inputSurface() = FrameLayout(context).apply {
+        addView(this@KeyboardView, FrameLayout.LayoutParams(
+            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = previewRoom })
+    }
+
     fun cancelGestures() = cancelTouches.forEach { it() }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
@@ -65,7 +73,7 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
         super.onDetachedFromWindow()
     }
 
-    fun render(config: KeyboardOptions, language: Language, layer: Layer, type: Int, action: String, caps: Shift, sensitive: Boolean) {
+    fun render(config: KeyboardOptions, language: Language, layer: Layer, type: Int, action: String, caps: Shift, sensitive: Boolean, predictions: Boolean) {
         cancelGestures()
         cancelTouches.clear()
         letters.clear()
@@ -83,10 +91,10 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
         palette = colors(style)
         setBackgroundColor(palette.panel)
         candidates = null
-        if (language.profile.locale.language == "zh" && layer == Layer.Letters) {
+        if ((language.profile.locale.language == "zh" || predictions) && layer == Layer.Letters) {
             val strip = LinearLayout(context)
             candidates = strip
-            addView(HorizontalScrollView(context).apply { addView(strip) }, LayoutParams.MATCH_PARENT, dp(42))
+            addView(HorizontalScrollView(context).apply { isFillViewport = predictions; addView(strip) }, LayoutParams.MATCH_PARENT, dp(42))
         }
         val lines = rows(layer, spanish, config.digits, type, language)
         val rowCount = if (layer == Layer.Emoji) language.rows.size + (if (config.digits) 2 else 1) else lines.size
@@ -149,14 +157,16 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
         strip.removeAllViews()
         strip.scrollTo(0, 0)
         (strip.parent as HorizontalScrollView).scrollTo(0, 0)
+        val prediction = (strip.parent as HorizontalScrollView).isFillViewport
         for (word in words) strip.addView(TextView(context).apply {
             text = word
-            textSize = 21f
+            textSize = if (prediction) 16f else 21f
+            maxLines = 1
             gravity = Gravity.CENTER
             setTextColor(palette.ink)
             setPadding(dp(13), 0, dp(13), 0)
             setOnClickListener { chooseCandidate(word) }
-        }, LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT)
+        }, if (prediction) LayoutParams(0, LayoutParams.MATCH_PARENT, 1f) else LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
     }
 
     private fun surface(fill: Int, special: Boolean) = GradientDrawable().apply {
@@ -230,34 +240,34 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
     private fun bind(tile: TextView, key: String, hint: String?) {
         var held = false
         var anchor = 0f
-        var popup: PopupWindow? = null
+        var popup: View? = null
         var strip: LinearLayout? = null
         var accentWidth = 0
+        var popupOffset = 0
         var choice = 0
         val accents = when {
             hint == null -> language.alternatives(key)
             !options.mergeHints -> listOf(hint)
             else -> (listOf(hint) + language.alternatives(key)).distinct()
         }
-        fun showPopup(content: View, popupWidth: Int, popupHeight: Int, offset: Int): PopupWindow? {
-            if (!tile.isAttachedToWindow || !tile.isShown) return null
-            return PopupWindow(content, popupWidth, popupHeight, false).apply {
-                isTouchable = false
-                overlapAnchor = true
-                setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-                elevation = dp(6).toFloat()
-                animationStyle = 0
-            }.let { window ->
-                try {
-                    // Anchor in the IME window, so Android accounts for its position and insets.
-                    window.showAsDropDown(tile, offset, -popupHeight, Gravity.LEFT)
-                    window
-                } catch (_: WindowManager.BadTokenException) {
-                    // The IME window can disappear while an editor is switching.
-                    window.dismiss()
-                    null
-                }
-            }
+        fun dismissPopup() {
+            popup?.let { (parent as? ViewGroup)?.overlay?.remove(it) }
+            popup = null
+        }
+        fun showPopup(content: View, popupWidth: Int, popupHeight: Int, offset: Int): View? {
+            val host = parent as? ViewGroup ?: return null
+            if (!tile.isShown || !tile.isLaidOut || host.width < popupWidth) return null
+            val bounds = Rect()
+            host.offsetDescendantRectToMyCoords(tile, bounds)
+            val x = (bounds.left + offset).coerceIn(0, host.width - popupWidth)
+            popupOffset = x - bounds.left
+            val y = (bounds.top - popupHeight).coerceAtLeast(0)
+            content.measure(MeasureSpec.makeMeasureSpec(popupWidth, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(popupHeight, MeasureSpec.EXACTLY))
+            content.layout(x, y, x + popupWidth, y + popupHeight)
+            content.elevation = dp(6).toFloat()
+            host.overlay.add(content)
+            return content
         }
         fun preview() {
             if (!options.preview || privateField || key.codePointCount(0, key.length) != 1 ||
@@ -286,7 +296,7 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
         val hold = Runnable {
             if (!tile.isPressed) return@Runnable
             held = true
-            popup?.dismiss()
+            dismissPopup()
             haptic()
             if (key == PICKER) {
                 picker()
@@ -305,12 +315,7 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
                 }
                 bar.getChildAt(0).background = surface(palette.special, false)
                 val popupWidth = accentWidth * accents.size
-                val keyLocation = IntArray(2).also(tile::getLocationInWindow)
-                val boardLocation = IntArray(2).also(::getLocationInWindow)
-                val offset = boardLocation[0] - keyLocation[0]
-                val desired = (tile.width - accentWidth) / 2
-                val constrained = desired.coerceIn(offset, offset + (width - popupWidth).coerceAtLeast(0))
-                popup = showPopup(bar, popupWidth, dp(48), constrained)
+                popup = showPopup(bar, popupWidth, dp(48), (tile.width - accentWidth) / 2)
                 strip = bar.takeIf { popup != null }
                 held = strip != null
             }
@@ -322,9 +327,8 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
             tile.isPressed = false
             if (key == SPACE) tile.text = label
             tile.alpha = 1f
-            popup?.dismiss()
+            dismissPopup()
             strip = null
-            popup = null
         }
         cancelTouches.add(::reset)
         tile.isSoundEffectsEnabled = options.sounds && !privateField
@@ -332,6 +336,7 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
         tile.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    reset()
                     held = false
                     choice = 0
                     anchor = event.rawX
@@ -357,9 +362,7 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
                         }
                     }
                     strip?.let { bar ->
-                        if (!bar.isLaidOut) return@let
-                        val left = IntArray(2).also(bar::getLocationOnScreen)[0]
-                        val next = ((event.rawX - left) / accentWidth).toInt().coerceIn(0, accents.lastIndex)
+                        val next = ((event.x - popupOffset) / accentWidth).toInt().coerceIn(0, accents.lastIndex)
                         if (choice != next) {
                             bar.getChildAt(choice).background = null
                             choice = next

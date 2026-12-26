@@ -1,5 +1,15 @@
 # Cambios
 
+## 0.11.3
+
+- El teclado dibuja la vista previa sobre cada tecla y permite deslizar el dedo
+  por las variantes al mantener pulsada una letra.
+- La capa 123 y el teclado numérico incluyen separadores y operadores.
+  Los campos de PIN conservan el teclado de dígitos.
+- El panel de emojis se abre en Recientes, salvo en campos privados.
+- Las sugerencias locales completan palabras y proponen la siguiente en español
+  e inglés. Se pueden desactivar en Settings → Keyboard → Offline word suggestions.
+
 ## 0.11.2
 
 - Las vistas previas y las variantes por pulsación larga aparecen sobre su tecla.

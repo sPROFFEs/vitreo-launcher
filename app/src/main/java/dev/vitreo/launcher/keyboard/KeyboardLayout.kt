@@ -32,11 +32,14 @@ internal fun rows(layer: Layer, spanish: Boolean, digits: Boolean, type: Int, la
     val variation = type and T.TYPE_MASK_VARIATION
     val phone = kind == T.TYPE_CLASS_PHONE
     if (layer == Layer.Pad) {
+        if (kind == T.TYPE_CLASS_NUMBER && variation != T.TYPE_NUMBER_VARIATION_PASSWORD) {
+            return listOf("123+", "456-", "789*", ",0./").map { it.map(Char::toString) } +
+                listOf(listOf(DELETE, "%", "=", RETURN))
+        }
         val extra = when {
             phone -> listOf("+", "*", "#", ",", ";")
             kind == T.TYPE_CLASS_DATETIME -> listOf("/", ":", "-", ".")
-            else -> listOfNotNull("-".takeIf { type and T.TYPE_NUMBER_FLAG_SIGNED != 0 },
-                ".".takeIf { type and T.TYPE_NUMBER_FLAG_DECIMAL != 0 })
+            else -> emptyList()
         }
         return listOf("123","456","789").map { it.map(Char::toString) } +
             listOf(listOf(DELETE, "0", RETURN)) + if (extra.isEmpty()) emptyList() else listOf(extra)
@@ -58,11 +61,11 @@ internal fun rows(layer: Layer, spanish: Boolean, digits: Boolean, type: Int, la
         }
         Layer.Numbers -> {
             line("1234567890")
-            line(if (spanish) "-/:;()€&@\"" else "-/:;()$&@\"")
-            lines.add(listOf("#+=", ".", ",", "?", "!", "'", DELETE))
+            line("-+*/=()%,.")
+            lines.add(listOf("#+=", ":", if (spanish) "€" else "$", "@", "?", "!", "'", DELETE))
         }
         Layer.Symbols -> {
-            line("[]{}#%^*+=")
+            line("[]{}#&^;\"=")
             line("_\\|~<>€£¥$")
             lines.add(listOf("123", ".", ",", "¿", "¡", "•", DELETE))
         }

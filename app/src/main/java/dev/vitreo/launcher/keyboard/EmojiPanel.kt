@@ -92,7 +92,7 @@ internal class EmojiPanel(
         }
         grid.isHapticFeedbackEnabled = options.haptic
         showTabs()
-        select(firstCategory)
+        select(0)
     }
 
     private fun button(label: String, size: Float) = TextView(context).apply {

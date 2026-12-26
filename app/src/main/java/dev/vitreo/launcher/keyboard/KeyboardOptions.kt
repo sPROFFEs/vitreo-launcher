@@ -27,7 +27,7 @@ internal data class KeyboardOptions(
     val preview: Boolean = false, val numberHints: Boolean = false, val symbolHints: Boolean = false,
     val mergeHints: Boolean = true, val spaceLabel: Int = 0, val utility: Int = 0,
     val spaceReturns: Boolean = true, val fixedCaps: Boolean = false, val fullscreen: Boolean = false,
-    val privateIndicator: Boolean = true
+    val privateIndicator: Boolean = true, val predictions: Boolean = true
 ) {
     companion object {
         fun read(context: Context) = with(context.keyboardPrefs()) {
@@ -40,7 +40,7 @@ internal data class KeyboardOptions(
                 getBoolean("numberHints", false), getBoolean("symbolHints", false), getBoolean("mergeHints", true),
                 getInt("spaceLabel", 0).coerceIn(0, 2), getInt("utility", 0).coerceIn(0, 2),
                 getBoolean("spaceReturns", true), getBoolean("fixedCaps", false), getBoolean("fullscreen", false),
-                getBoolean("privateIndicator", true))
+                getBoolean("privateIndicator", true), getBoolean("predictions", true))
         }
     }
 
@@ -56,7 +56,8 @@ internal data class KeyboardOptions(
             .putBoolean("numberHints", numberHints).putBoolean("symbolHints", symbolHints)
             .putBoolean("mergeHints", mergeHints).putInt("spaceLabel", spaceLabel).putInt("utility", utility)
             .putBoolean("spaceReturns", spaceReturns).putBoolean("fixedCaps", fixedCaps)
-            .putBoolean("fullscreen", fullscreen).putBoolean("privateIndicator", privateIndicator).apply()
+            .putBoolean("fullscreen", fullscreen).putBoolean("privateIndicator", privateIndicator)
+            .putBoolean("predictions", predictions).apply()
     }
 
     fun resolvedStyle(context: Context): Int {

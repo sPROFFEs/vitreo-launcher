@@ -8,6 +8,9 @@ import android.view.View
 import android.view.inputmethod.EditorInfo as E
 import android.view.inputmethod.InputMethodManager
 import org.json.JSONObject
+import android.view.inputmethod.InputConnection
+import java.util.Locale
+import kotlinx.coroutines.*
 
 internal fun initialLayer(type: Int) = when (type and T.TYPE_MASK_CLASS) {
     T.TYPE_CLASS_NUMBER, T.TYPE_CLASS_PHONE, T.TYPE_CLASS_DATETIME -> Layer.Pad
@@ -58,7 +61,10 @@ class VitreoKeyboard : InputMethodService() {
     override fun onCreateInputView(): View = KeyboardView(this).also {
         board = it
         visibleEditor = null
-        it.input = ::press
+        it.input = { key ->
+            press(key)
+            scheduleSuggestions()
+        }
         // Emoji such as 🌐 are also keyboard control labels. Commit them literally.
         it.insertEmoji = { emoji ->
             doubleSpace.reset()
@@ -66,8 +72,10 @@ class VitreoKeyboard : InputMethodService() {
         }
         it.picker = ::picker
         it.chooseCandidate = { word ->
-            if (code.isNotEmpty()) currentInputConnection?.commitText(word, 1)
-            clearCode()
+            if (code.isNotEmpty()) {
+                currentInputConnection?.commitText(word, 1)
+                clearCode()
+            } else acceptSuggestion(word)
         }
         it.moveCursor = { delta ->
             finishCode()
@@ -75,6 +83,15 @@ class VitreoKeyboard : InputMethodService() {
                 sendDownUpKeyEvents(if (delta > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT)
             }
         }
+    }.inputSurface()
+
+    override fun onComputeInsets(outInsets: Insets) {
+        super.onComputeInsets(outInsets)
+        val view = board ?: return
+        if (!view.isShown || isFullscreenMode) return
+        outInsets.contentTopInsets += view.previewRoom
+        outInsets.visibleTopInsets += view.previewRoom
+        outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_VISIBLE
     }
 
     override fun onStartInputView(info: E, restarting: Boolean) {
@@ -89,6 +106,7 @@ class VitreoKeyboard : InputMethodService() {
             // and the active gesture while resetting composition for the new connection.
             clearCode()
             updateCaps()
+            scheduleSuggestions()
             return
         }
         config = options
@@ -176,7 +194,58 @@ class VitreoKeyboard : InputMethodService() {
         return true
     }
 
+    private val predictionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var pendingSuggestions: Job? = null
+
+    private fun predictionsEnabled(): Boolean {
+        val editor = visibleEditor ?: return false
+        return layer == Layer.Letters && config.predictions && allowsPredictions(type, editor.imeOptions) &&
+            language.profile.locale.language !in listOf("zh", "ja", "ko", "vi")
+    }
+
+    private fun suggestions(connection: InputConnection, locale: Locale): List<Suggestion> {
+        val text = connection.getSurroundingText(192, 1, 0) ?: return emptyList()
+        if (text.selectionStart != text.selectionEnd || text.text.getOrNull(text.selectionEnd)?.isLetterOrDigit() == true)
+            return emptyList()
+        return Predictions.suggest(text.text.take(text.selectionStart).toString(), locale)
+    }
+
+    private fun scheduleSuggestions() {
+        pendingSuggestions?.cancel()
+        if (!predictionsEnabled()) return
+        val connection = currentInputConnection ?: return
+        val locale = language.profile.locale
+        pendingSuggestions = predictionScope.launch {
+            delay(65)
+            val words = withContext(Dispatchers.IO) { suggestions(connection, locale) }
+            board?.showCandidates(words.map { it.word })
+        }
+    }
+
+    private fun acceptSuggestion(word: String) {
+        if (!predictionsEnabled()) return
+        val connection = currentInputConnection ?: return
+        // Check the cursor again before appending the completion.
+        val suggestion = suggestions(connection, language.profile.locale).find { it.word == word } ?: return
+        doubleSpace.reset()
+        connection.commitText(suggestion.suffix + " ", 1)
+        updateCaps()
+        scheduleSuggestions()
+    }
+
+    override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
+                                   candidatesStart: Int, candidatesEnd: Int) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        scheduleSuggestions()
+    }
+
+    override fun onDestroy() {
+        predictionScope.cancel()
+        super.onDestroy()
+    }
+
     override fun onFinishInputView(finishingInput: Boolean) {
+        pendingSuggestions?.cancel()
         visibleEditor = null
         clearCode()
         board?.cancelGestures()
@@ -193,7 +262,8 @@ class VitreoKeyboard : InputMethodService() {
             E.IME_ACTION_DONE -> if (spanish) "OK" else "Done"
             else -> if (spanish) "intro" else "return"
         }
-        board?.render(config, language, layer, type, label, shift, sensitive)
+        board?.render(config, language, layer, type, label, shift, sensitive, predictionsEnabled())
+        scheduleSuggestions()
     }
 
     private fun updateCaps() {
