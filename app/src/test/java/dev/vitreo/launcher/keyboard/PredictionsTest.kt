@@ -24,4 +24,35 @@ class PredictionsTest {
             assertFalse(allowsPredictions(T.TYPE_CLASS_TEXT or flag, 0))
         }
     }
+
+    @Test fun correctionsRespectCaseAndExclusions() {
+        val options = KeyboardOptions(autocorrect = true)
+        val es = Locale.forLanguageTag("es")
+        fun correct(input: String) = Predictions.automaticEdit(input, es, options, emptyList())?.replacement
+        assertEquals("Hola", correct("¿Hloa"))
+        assertEquals("gracias", correct("muchas gracais"))
+        assertEquals("también", correct("tambien"))
+        assertEquals("the", Predictions.automaticEdit("teh", Locale.ENGLISH, options, emptyList())?.replacement)
+        for (input in listOf("HLOA", "TeClado", "mail@hloa", "abc.com/hloa", "hola", "123hloa")) {
+            assertNull(correct(input))
+        }
+        assertNull(Predictions.automaticEdit("hloa", es, options, listOf("Hloa")))
+        assertNull(Predictions.automaticEdit("hloa", es, options.copy(predictions = false), emptyList()))
+        assertNull(Predictions.automaticEdit("hloa", es, KeyboardOptions(), emptyList()))
+    }
+
+    @Test fun uniqueCompletionsAndCustomVocabulary() {
+        val words = personalWords("  Vitreo  \nvitreo\n\nVitruvio")
+        val options = KeyboardOptions(autocomplete = true, completionLength = 4)
+        assertEquals(listOf("Vitreo", "Vitruvio"), words)
+        assertEquals("Vitreo", Predictions.suggest("Vi", Locale.ENGLISH, words).first().word)
+        assertTrue(Predictions.suggest("thank ", Locale.ENGLISH, nextWords = false).isEmpty())
+        fun complete(prefix: String) = Predictions.automaticEdit(prefix, Locale.ENGLISH, options, words)?.replacement
+        assertNull(complete("Vit"))
+        assertNull(complete("Vitr"))
+        assertEquals("Vitreo", complete("vitre"))
+        assertNull(complete("Vitreo"))
+        assertNull(complete("teh"))
+        assertEquals("keyboard", complete("keybo"))
+    }
 }

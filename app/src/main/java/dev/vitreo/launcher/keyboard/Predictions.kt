@@ -9,7 +9,12 @@ internal fun allowsPredictions(type: Int, options: Int) =
 
 internal data class Suggestion(val word: String, val suffix: String)
 
-// Only the current editor supplies personal vocabulary. Never retain the surrounding text.
+internal data class WordEdit(val original: String, val replacement: String)
+
+internal fun personalWords(text: String) = text.lineSequence().map { it.trim() }
+    .filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.toList()
+
+// Only explicitly saved words persist across fields.
 internal object Predictions {
     private val spanish = """
         que de la el en un una los las para por con cómo como gracias hola tengo está estoy
@@ -27,7 +32,9 @@ internal object Predictions {
         pantalla internet ordenador correo contraseña importante bueno buena nuevo nueva verdad
         entonces así casi solo otra otro cada podría debería estaba estamos haciendo
         falta hecho hace sale pasa puede tener bastante algo nada también entiendo entendido
-        salud información pregunta respuesta reunión disponible confirmar esperando gracias
+        salud información pregunta respuesta reunión disponible confirmar esperando mundo personas
+        pero perro peso paso cosa caso parte para paraíso saber comer casa caro amor roma algo lago
+        nosotros vosotros ellos ellas estás están tú dónde cuando cuándo puedes podido puedo después
     """.trim().split(Regex("\\s+")).distinct()
     private val english = """
         the and you that this for with have are can will would what when where how hello
@@ -40,6 +47,7 @@ internal object Predictions {
         first last next week weekend monday tuesday wednesday thursday friday saturday sunday
         minutes hours before after tonight always never right left again still already better
         beautiful nice amazing everyone everything anything something someone question answer
+        form quiet quite trial trail read dear three there their here hear where were who why definitely receive
         because another also only other been working coming sure new day best world
     """.trim().split(Regex("\\s+"))
     private val next = mapOf(
@@ -52,20 +60,67 @@ internal object Predictions {
             "happy" to "birthday new", "talk" to "to soon", "thanks" to "for again")
     )
 
-    fun suggest(before: String, locale: Locale): List<Suggestion> {
+    private val typos = mapOf(
+        "en" to mapOf("teh" to "the", "adn" to "and", "hte" to "the", "taht" to "that",
+            "helo" to "hello", "helllo" to "hello", "thier" to "their", "recieve" to "receive",
+            "becuase" to "because", "wiht" to "with", "youre" to "you're", "dont" to "don't",
+            "didnt" to "didn't", "doesnt" to "doesn't", "definately" to "definitely"),
+        "es" to mapOf("qeu" to "que", "qe" to "que", "porqe" to "porque", "grcias" to "gracias",
+            "holaa" to "hola", "hpla" to "hola", "hols" to "hola", "gracuas" to "gracias",
+            "tambien" to "también", "estan" to "están", "dias" to "días", "despues" to "después",
+            "manana" to "mañana", "aqui" to "aquí")
+    )
+
+    private fun dictionary(locale: Locale) = when (locale.language) {
+        "es" -> spanish
+        "en" -> english
+        else -> emptyList()
+    }
+
+    private fun validBoundary(context: String) =
+        context.isEmpty() || context.last().isWhitespace() || context.last() in "¿¡(“"
+
+    fun automaticEdit(before: String, locale: Locale, options: KeyboardOptions, personal: List<String>): WordEdit? {
+        if (!options.predictions) return null
+        val word = before.takeLastWhile { it.isLetter() }
+        if (word.length !in 2..40 || !validBoundary(before.dropLast(word.length))) return null
+        if (word.drop(1).any { it.isUpperCase() } || personal.any { it.equals(word, true) }) return null
+        val lower = word.lowercase(locale)
+        val words = dictionary(locale)
+        if (lower in words) return null
+        val correction = if (options.autocorrect) {
+            typos[locale.language]?.get(lower) ?: if (lower.length >= 4) {
+                words.singleOrNull { transposed(lower, it) }
+            } else null
+        } else null
+        val match = correction ?: if (options.autocomplete && word.length >= options.completionLength) {
+            (personal.asSequence() + words.asSequence()).filter { it.startsWith(word, true) }
+                .distinctBy { it.lowercase(locale) }.singleOrNull()
+        } else null
+        if (match == null) return null
+        val replacement = if (word.first().isUpperCase()) match.replaceFirstChar { it.titlecase(locale) } else match
+        return WordEdit(word, replacement)
+    }
+
+    private fun transposed(input: String, candidate: String): Boolean {
+        if (input.length != candidate.length) return false
+        val i = input.indices.firstOrNull { input[it] != candidate[it] } ?: return false
+        return i < input.lastIndex && input[i] == candidate[i + 1] && input[i + 1] == candidate[i] &&
+            input.regionMatches(i + 2, candidate, i + 2, input.length - i - 2)
+    }
+
+    fun suggest(before: String, locale: Locale, personal: List<String> = emptyList(),
+                nextWords: Boolean = true): List<Suggestion> {
         val prefix = before.takeLastWhile { it.isLetter() }
         val context = before.dropLast(prefix.length)
-        if (context.lastOrNull()?.let { !it.isWhitespace() && it !in "¿¡(“" } == true) return emptyList()
+        if (!validBoundary(context) || (prefix.isEmpty() && !nextWords)) return emptyList()
         val previous = context.trimEnd().takeLastWhile { it.isLetter() }.lowercase(locale)
-        val dictionary = when (locale.language) {
-            "es" -> spanish
-            "en" -> english
-            else -> emptyList()
-        }
-        val likely = next[locale.language]?.get(previous)?.split(' ').orEmpty()
+        val dictionary = dictionary(locale)
+        val likely = if (nextWords) next[locale.language]?.get(previous)?.split(' ').orEmpty() else emptyList()
+        val custom = if (prefix.isEmpty()) emptyList() else personal
         val local = if (prefix.isEmpty()) emptyList() else context.split(' ', '\n', '\t')
             .asReversed().filter { it.length in 3..32 && it.all(Char::isLetter) }
-        return (likely.asSequence() + local.asSequence() + dictionary.asSequence())
+        return (custom.asSequence() + likely.asSequence() + local.asSequence() + dictionary.asSequence())
             .filter { it.length > prefix.length && it.startsWith(prefix, ignoreCase = true) }
             .distinctBy { it.lowercase(locale) }.take(3).map {
                 val tail = it.drop(prefix.length)

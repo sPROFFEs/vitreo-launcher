@@ -11,6 +11,8 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import dev.vitreo.launcher.keyboard.KeyboardSizing
 import androidx.compose.material3.*
+import androidx.compose.foundation.text.KeyboardOptions as FieldOptions
+import dev.vitreo.launcher.keyboard.personalWords
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
@@ -66,7 +68,7 @@ internal fun KeyboardSettings() {
             manager.showInputMethodPicker()
         }
     }
-    SettingsFootnote("Enable Vitreo Keyboard in Android, then choose it for all apps. To turn it off, choose another keyboard and disable Vitreo in Manage keyboards. Vitreo does not save or transmit what you type.")
+    SettingsFootnote("Enable Vitreo Keyboard in Android, then choose it for all apps. To turn it off, choose another keyboard and disable Vitreo in Manage keyboards. Typing stays on this device. Vitreo stores recent emoji and words you save explicitly.")
     if (selected) {
         var sample by remember { mutableStateOf("") }
         OutlinedTextField(sample, { sample = it.take(160) }, label = { Text("Try your keyboard") },
@@ -122,10 +124,25 @@ internal fun KeyboardSettings() {
             save(config.copy(width = it.roundToInt()))
         }
     }
+    IosSectionLabel("Offline typing")
+    IosGroup {
+        IosToggleRow("Offline word suggestions", config.predictions) { save(config.copy(predictions = it)) }
+        if (config.predictions) {
+            IosToggleRow("Next word suggestions", config.nextWords) { save(config.copy(nextWords = it)) }
+            IosToggleRow("Auto-correct on Space", config.autocorrect) { save(config.copy(autocorrect = it)) }
+            IosToggleRow("Complete on Space", config.autocomplete) { save(config.copy(autocomplete = it)) }
+            if (config.autocomplete) {
+                SettingsSlider("Minimum letters", config.completionLength.toFloat(), config.completionLength.toString(), 3f..8f) {
+                    save(config.copy(completionLength = it.roundToInt()))
+                }
+            }
+        }
+        PersonalDictionary()
+    }
+    SettingsFootnote("Space corrects common typos or finishes a unique match when enabled. Press Backspace immediately to undo. Saved words stay on this device.")
     IosSectionLabel("Space bar label")
     IosGroup {
         IosSegmented(listOf("Language", "Space", "Blank"), config.spaceLabel, Modifier.padding(12.dp)) { save(config.copy(spaceLabel = it)) }
-        IosToggleRow("Offline word suggestions", config.predictions) { save(config.copy(predictions = it)) }
         IosToggleRow("Space returns to letters", config.spaceReturns) { save(config.copy(spaceReturns = it)) }
         IosToggleRow("Private field indicator", config.privateIndicator) { save(config.copy(privateIndicator = it)) }
     }
@@ -205,6 +222,43 @@ private fun KeyboardLanguages() {
                     .remove("currentProfile").apply()
                 open = false
             }) { Text("Done (${pending.size})") }
+        },
+        dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun PersonalDictionary() {
+    val context = LocalContext.current
+    val prefs = remember(context) { context.keyboardPrefs() }
+    var saved by remember { mutableStateOf(prefs.getString("personalWords", "").orEmpty()) }
+    var open by remember { mutableStateOf(false) }
+    IosRow("Personal dictionary", personalWords(saved).size.toString()) { open = true }
+    if (!open) return
+    var draft by remember { mutableStateOf(saved) }
+    val words = remember(draft) { personalWords(draft) }
+    val invalid = words.size > 500 || words.any { it.length > 40 || !it.all(Char::isLetter) }
+    AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text("Personal dictionary") },
+        text = {
+            OutlinedTextField(
+                value = draft, onValueChange = { draft = it },
+                modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 8,
+                keyboardOptions = FieldOptions(autoCorrectEnabled = false),
+                label = { Text("One word per line") }, isError = invalid,
+                supportingText = {
+                    Text(if (invalid) "Use up to 500 words, letters only, 40 characters each."
+                         else "Add or edit words here. Delete a line to remove a word.")
+                }
+            )
+        },
+        confirmButton = {
+            TextButton(enabled = !invalid, onClick = {
+                saved = words.joinToString("\n")
+                prefs.edit().putString("personalWords", saved).apply()
+                open = false
+            }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } }
     )

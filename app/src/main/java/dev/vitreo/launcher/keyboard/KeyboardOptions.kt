@@ -27,7 +27,9 @@ internal data class KeyboardOptions(
     val preview: Boolean = false, val numberHints: Boolean = false, val symbolHints: Boolean = false,
     val mergeHints: Boolean = true, val spaceLabel: Int = 0, val utility: Int = 0,
     val spaceReturns: Boolean = true, val fixedCaps: Boolean = false, val fullscreen: Boolean = false,
-    val privateIndicator: Boolean = true, val predictions: Boolean = true
+    val privateIndicator: Boolean = true, val predictions: Boolean = true,
+    val autocorrect: Boolean = false, val autocomplete: Boolean = false,
+    val completionLength: Int = 5, val nextWords: Boolean = true
 ) {
     companion object {
         fun read(context: Context) = with(context.keyboardPrefs()) {
@@ -40,7 +42,9 @@ internal data class KeyboardOptions(
                 getBoolean("numberHints", false), getBoolean("symbolHints", false), getBoolean("mergeHints", true),
                 getInt("spaceLabel", 0).coerceIn(0, 2), getInt("utility", 0).coerceIn(0, 2),
                 getBoolean("spaceReturns", true), getBoolean("fixedCaps", false), getBoolean("fullscreen", false),
-                getBoolean("privateIndicator", true), getBoolean("predictions", true))
+                getBoolean("privateIndicator", true), getBoolean("predictions", true),
+                getBoolean("autocorrect", false), getBoolean("autocomplete", false),
+                getInt("completionLength", 5).coerceIn(3, 8), getBoolean("nextWords", true))
         }
     }
 
@@ -57,7 +61,9 @@ internal data class KeyboardOptions(
             .putBoolean("mergeHints", mergeHints).putInt("spaceLabel", spaceLabel).putInt("utility", utility)
             .putBoolean("spaceReturns", spaceReturns).putBoolean("fixedCaps", fixedCaps)
             .putBoolean("fullscreen", fullscreen).putBoolean("privateIndicator", privateIndicator)
-            .putBoolean("predictions", predictions).apply()
+            .putBoolean("predictions", predictions).putBoolean("autocorrect", autocorrect)
+            .putBoolean("autocomplete", autocomplete).putInt("completionLength", completionLength)
+            .putBoolean("nextWords", nextWords).apply()
     }
 
     fun resolvedStyle(context: Context): Int {

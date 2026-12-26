@@ -97,6 +97,7 @@ class VitreoKeyboard : InputMethodService() {
     override fun onStartInputView(info: E, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         val options = KeyboardOptions.read(this)
+        personal = personalWords(keyboardPrefs().getString("personalWords", "").orEmpty())
         val previous = visibleEditor
         visibleEditor = info
         if (restarting && previous != null && previous.packageName == info.packageName &&
@@ -109,6 +110,8 @@ class VitreoKeyboard : InputMethodService() {
             scheduleSuggestions()
             return
         }
+        undo = null
+        skipNextSpace = false
         config = options
         type = info.inputType
         sensitive = privateEditor(type, info.imeOptions)
@@ -194,6 +197,10 @@ class VitreoKeyboard : InputMethodService() {
         return true
     }
 
+    private var personal = emptyList<String>()
+    private data class Undo(val edit: WordEdit, val cursor: Int)
+    private var undo: Undo? = null
+    private var skipNextSpace = false
     private val predictionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var pendingSuggestions: Job? = null
 
@@ -203,11 +210,11 @@ class VitreoKeyboard : InputMethodService() {
             language.profile.locale.language !in listOf("zh", "ja", "ko", "vi")
     }
 
-    private fun suggestions(connection: InputConnection, locale: Locale): List<Suggestion> {
+    private fun suggestions(connection: InputConnection, locale: Locale, words: List<String>, nextWords: Boolean): List<Suggestion> {
         val text = connection.getSurroundingText(192, 1, 0) ?: return emptyList()
         if (text.selectionStart != text.selectionEnd || text.text.getOrNull(text.selectionEnd)?.isLetterOrDigit() == true)
             return emptyList()
-        return Predictions.suggest(text.text.take(text.selectionStart).toString(), locale)
+        return Predictions.suggest(text.text.take(text.selectionStart).toString(), locale, words, nextWords)
     }
 
     private fun scheduleSuggestions() {
@@ -215,9 +222,11 @@ class VitreoKeyboard : InputMethodService() {
         if (!predictionsEnabled()) return
         val connection = currentInputConnection ?: return
         val locale = language.profile.locale
+        val saved = personal
+        val nextWords = config.nextWords
         pendingSuggestions = predictionScope.launch {
             delay(65)
-            val words = withContext(Dispatchers.IO) { suggestions(connection, locale) }
+            val words = withContext(Dispatchers.IO) { suggestions(connection, locale, saved, nextWords) }
             board?.showCandidates(words.map { it.word })
         }
     }
@@ -226,8 +235,10 @@ class VitreoKeyboard : InputMethodService() {
         if (!predictionsEnabled()) return
         val connection = currentInputConnection ?: return
         // Check the cursor again before appending the completion.
-        val suggestion = suggestions(connection, language.profile.locale).find { it.word == word } ?: return
+        val suggestion = suggestions(connection, language.profile.locale, personal, config.nextWords).find { it.word == word } ?: return
         doubleSpace.reset()
+        undo = null
+        skipNextSpace = false
         connection.commitText(suggestion.suffix + " ", 1)
         updateCaps()
         scheduleSuggestions()
@@ -246,6 +257,7 @@ class VitreoKeyboard : InputMethodService() {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         pendingSuggestions?.cancel()
+        undo = null
         visibleEditor = null
         clearCode()
         board?.cancelGestures()
@@ -274,12 +286,53 @@ class VitreoKeyboard : InputMethodService() {
         board?.updateShift(shift)
     }
 
+    private fun editAtCursor(connection: InputConnection, previous: Undo?): Boolean {
+        val text = connection.getSurroundingText(64, 1, 0) ?: return false
+        if (text.selectionStart != text.selectionEnd) return false
+        val following = text.text.getOrNull(text.selectionEnd)
+        if (following != null && !following.isWhitespace()) return false
+        val before = text.text.take(text.selectionStart).toString()
+        val edit = if (previous != null) {
+            if (previous.cursor != text.offset + text.selectionStart || !before.endsWith(previous.edit.replacement)) return false
+            WordEdit(previous.edit.replacement, previous.edit.original)
+        } else {
+            val match = Predictions.automaticEdit(before, language.profile.locale, config, personal) ?: return false
+            WordEdit(match.original, match.replacement + " ")
+        }
+        connection.beginBatchEdit()
+        try {
+            if (!connection.deleteSurroundingText(edit.original.length, 0)) return false
+            if (!connection.commitText(edit.replacement, 1)) {
+                connection.commitText(edit.original, 1)
+                return false
+            }
+        } finally {
+            connection.endBatchEdit()
+        }
+        if (previous == null) {
+            undo = Undo(edit, text.offset + text.selectionStart + edit.replacement.length - edit.original.length)
+        } else {
+            skipNextSpace = true
+            doubleSpace.reset()
+        }
+        updateCaps()
+        return true
+    }
+
     private fun press(key: String) {
         val connection = currentInputConnection ?: return
         val now = SystemClock.uptimeMillis()
         val secondShift = now - lastShift < 350 && lastShift != 0L
         val secondSpace = doubleSpace.onKey(key, now)
         lastShift = if (key == SHIFT && !secondShift) now else 0
+        val previous = undo
+        undo = null
+        val shouldEdit = key == SPACE && !skipNextSpace && !secondSpace && (config.autocorrect || config.autocomplete)
+        skipNextSpace = false
+        if (predictionsEnabled()) {
+            if (key == DELETE && previous != null && editAtCursor(connection, previous)) return
+            if (shouldEdit && editAtCursor(connection, null)) return
+        }
         when (key) {
             PICKER -> nextLanguage()
             SHIFT -> {

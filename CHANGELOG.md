@@ -1,5 +1,16 @@
 # Cambios
 
+## 0.11.4
+
+- En Settings → Keyboard → Offline typing puedes activar por separado la
+  autocorrección y el autocompletado al pulsar Espacio. Retroceso deshace
+  el último cambio automático.
+- Elige el mínimo de letras para completar palabras y activa o desactiva
+  la predicción de la palabra siguiente.
+- El diccionario personal permite guardar, editar y borrar hasta 500 palabras
+  en el dispositivo. Las palabras guardadas tienen prioridad en las sugerencias
+  y quedan protegidas frente a la autocorrección.
+
 ## 0.11.3
 
 - El teclado dibuja la vista previa sobre cada tecla y permite deslizar el dedo

@@ -76,11 +76,21 @@ recording. Tap ABC to return to typing. Only glyphs
 supported by your device are shown. If the smiley is hidden, set the utility
 key to Emoji in Keyboard settings.
 
-**Offline word suggestions** offers completions and common next words in
-English and Spanish. Tap a suggestion to insert it and a space. The keyboard
-can also complete words from the current field using up to 192 preceding
-characters. This text stays in memory. Private fields and fields that disable
-suggestions skip prediction. Turn suggestions off in Settings → Keyboard.
+Open **Settings → Keyboard → Offline typing**. **Offline word suggestions**
+controls the suggestion bar and automatic edits. English and Spanish include
+common words and phrases. Turn off **Next word suggestions** to see only
+completions while typing. The keyboard can use up to 192 preceding characters
+from the current field in memory. Private fields and fields that disable
+suggestions skip prediction.
+
+- **Auto-correct on Space** fixes common typos and swapped letters.
+- **Complete on Space** finishes a unique dictionary match after 3–8 letters
+  (default 5). Both automatic edits are off by default. Press Backspace
+  immediately to restore your original word, then Space to keep it.
+- **Personal dictionary** accepts up to 500 words, one per line, with up to
+  40 letters each. Edit or remove lines and tap Save. Saved words take priority
+  in completions and are exempt from correction. The dictionary is shared
+  across supported layouts on this device and survives a typing settings reset.
 
 Tap **123** for decimal separators and arithmetic operators. Numeric fields
 can restrict which symbols the app accepts. PIN entry keeps a digits-only pad.
