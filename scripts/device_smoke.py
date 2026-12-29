@@ -25,12 +25,13 @@ def adb(*args: str) -> str:
         raise RuntimeError(f"adb {args}: {result.stderr or result.stdout}")
     return result.stdout
 
-def check_anrs(directory: Path, phase: str, package: str) -> None:
+def check_anrs(directory: Path, phase: str, package: str, *additional: str) -> None:
     events = adb("logcat", "-b", "events", "-d")
     (directory / f"{phase}-events.txt").write_text(events)
-    pattern = rf"\bam_anr\s*:\s*\[\d+,\s*\d+,\s*{re.escape(package)}(?=[:,])"
-    if re.search(pattern, events):
-        raise RuntimeError(f"Android reported an ANR in {package} during {phase}.")
+    for monitored in (package, *additional):
+        pattern = rf"\bam_anr\s*:\s*\[\d+,\s*\d+,\s*{re.escape(monitored)}(?=[:,])"
+        if re.search(pattern, events):
+            raise RuntimeError(f"Android reported an ANR in {monitored} during {phase}.")
 
 def smoke_signed_release(directory: Path, apk: Path) -> str:
     package = "dev.vitreo.launcher"
@@ -166,8 +167,8 @@ def collect_native_screens(output: Path, names: list[str]) -> None:
         if not data.startswith(bytes([137, 80, 78, 71, 13, 10, 26, 10])):
             raise RuntimeError(f"Invalid native screenshot {name}: {len(data)} bytes; header {data[:16].hex()}.")
 
-def prepare_emulator_home() -> None:
-    """One clean stock Home start after APK-install broadcasts, before any test runs.
+def prepare_emulator_home(*, restore: bool = False) -> None:
+    """Start stock Home before instrumentation or restore its role after Preview.
 
     A first-boot Pixel Launcher ANR can otherwise cover every ActivityScenario.
     Only known image launchers are restarted; any ANR after this reset fails fast.
@@ -184,7 +185,17 @@ def prepare_emulator_home() -> None:
         if component: break
     if component is None:
         raise RuntimeError("No known stock emulator Home activity was found.")
-    adb("shell", "am", "force-stop", component.split("/")[0])
+    if restore:
+        # The Home and lock test rules restore the previous role after each test.
+        # Leaving Preview as that owner repeatedly resumes a second Vitreo process
+        # while the next test is acquiring focus. Do not stop or dismiss any app.
+        adb("shell", "cmd", "package", "set-home-activity", component)
+        resolved = adb("shell", "cmd", "package", "resolve-activity", "--brief",
+            "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME")
+        if component not in resolved.splitlines():
+            raise RuntimeError("The emulator did not restore stock Home after Preview.")
+    else:
+        adb("shell", "am", "force-stop", component.split("/")[0])
     start = adb("shell", "am", "start", "-W", "-n", component, "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME")
     if "Status: ok" not in start or "Error:" in start:
         raise RuntimeError("Stock emulator Home failed its initial clean start.")
@@ -232,8 +243,11 @@ def run_instrumentation(system_home: bool = False, system_lock: bool = False) ->
             (reports / f"{name}-output.txt").write_text(result.stdout)
             print(result.stdout, flush=True)
             report = reports / f"TEST-{name}.xml"
-            count = write_junit(result.stdout, report)
-            check_anrs(reports, name, "dev.vitreo.launcher.debug")
+            try:
+                count = write_junit(result.stdout, report)
+            finally:
+                # Preserve events on assertion failures too, before another phase clears logcat.
+                check_anrs(reports, name, "dev.vitreo.launcher.debug", PACKAGE)
             if result.returncode: raise RuntimeError(f"Instrumentation command failed: {result.returncode}")
             classes = {case.get("classname") for case in ET.parse(report).getroot().findall("testcase")}
             if system_home and (classes != {SYSTEM_HOME_TEST} or count != REQUIRED_HOME_TESTS):
@@ -438,6 +452,8 @@ def main() -> None:
         # HOME role/Quickstep changes affect the whole emulator. Run these last,
         # in a fresh instrumentation process, so their teardown cannot steal
         # input focus from later ActivityScenario windows or optimized Preview.
+        prepare_emulator_home(restore=True)
+        check_anrs(output, "preview-handoff", PACKAGE, "dev.vitreo.launcher.debug")
         system_home_count = run_instrumentation(system_home=True)
         system_lock_count = run_instrumentation(system_lock=True)
         count = application_count + system_home_count + system_lock_count

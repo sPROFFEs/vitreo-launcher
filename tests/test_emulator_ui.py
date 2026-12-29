@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from device_smoke import prepare_emulator_home, read_ui
+from device_smoke import PACKAGE, check_anrs, prepare_emulator_home, read_ui
 
 
 class EmulatorUiTests(unittest.TestCase):
@@ -42,6 +42,33 @@ class EmulatorUiTests(unittest.TestCase):
              patch('device_smoke.time.monotonic', side_effect=[0, 0, 1.1]), patch('device_smoke.time.sleep'):
             prepare_emulator_home()
         self.assertEqual(sum(call.args == ('shell', 'dumpsys', 'window') for call in device.call_args_list), 2)
+
+    def test_preview_returns_home_role_without_stopping_either_launcher(self):
+        component = 'com.google.android.apps.nexuslauncher/.NexusLauncherActivity'
+        focus = 'mCurrentFocus=Window{123 u0 ' + component + '}'
+        replies = ['1', component, 'Success', component, 'Status: ok', focus, focus]
+        with patch('device_smoke.adb', side_effect=replies) as device, \
+             patch('device_smoke.time.monotonic', side_effect=[0, 0, 1.1]), patch('device_smoke.time.sleep'):
+            prepare_emulator_home(restore=True)
+        calls = [call.args for call in device.call_args_list]
+        self.assertIn(('shell', 'cmd', 'package', 'set-home-activity', component), calls)
+        self.assertNotIn('-p', calls[3])
+        self.assertFalse(any('force-stop' in args for args in calls))
+
+    def test_explicit_activity_start_cannot_mask_failed_home_assignment(self):
+        component = 'com.android.launcher3/.Launcher'
+        replies = ['1', 'No activity found', component, 'Success', PACKAGE + '/.MainActivity']
+        with patch('device_smoke.adb', side_effect=replies) as device:
+            with self.assertRaisesRegex(RuntimeError, 'did not restore stock Home'):
+                prepare_emulator_home(restore=True)
+        self.assertFalse(any('start' in call.args for call in device.call_args_list))
+
+    def test_preview_anr_during_home_integration_also_fails(self):
+        event = f'I am_anr : [0,8642,{PACKAGE},0,Input dispatching timed out]'
+        with TemporaryDirectory() as output, patch('device_smoke.adb', return_value=event):
+            with self.assertRaisesRegex(RuntimeError, 'launcher.preview'):
+                check_anrs(Path(output), 'system-home', 'dev.vitreo.launcher.debug', PACKAGE)
+            self.assertEqual((Path(output) / 'system-home-events.txt').read_text(), event)
 
     def test_personal_device_is_rejected_before_any_mutation(self):
         with patch('device_smoke.adb', return_value='0') as device:
