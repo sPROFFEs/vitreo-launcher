@@ -1017,7 +1017,14 @@ class LauncherSmokeTest {
         awaitReady()
         val model = ViewModelProvider(compose.activity)[LauncherViewModel::class.java]
         val expected = AppCatalog(compose.activity).preferredDock(model.ui.value.apps)
-        compose.runOnUiThread { model.resetLayout() }
+        // Start from an explicitly modified dock even when run in isolation.
+        compose.runOnUiThread {
+            model.addHome(expected.first())
+            assertTrue(expected.first() !in model.ui.value.layout.dock)
+            model.resetLayout()
+        }
+        // Preferred activities resolve on IO, outside Compose's idle tracking.
+        compose.waitUntil(10_000) { model.ui.value.layout.dock == expected }
         compose.waitForIdle()
         assertEquals(expected, model.ui.value.layout.dock)
         assertEquals(model.ui.value.apps.map { it.id }.toSet(), model.ui.value.layout.placedApps().toSet())

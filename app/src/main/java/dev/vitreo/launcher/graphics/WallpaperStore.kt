@@ -27,16 +27,20 @@ class WallpaperStore(private val context: Context) {
         // it prevents simultaneous decodes/blur allocations of the same large wallpaper.
         return synchronized(decodeLock) {
             val identity = context.filesDir.absolutePath
-            val photoKey = "$identity:photo:${file.lastModified()}:${file.length()}:${photoRevision.get()}"
-            val sourceKey = if (usePhoto) photoKey else "$identity:builtin:$palette"
-            val key = if (usePhoto) "$sourceKey:$width:$height:${transform.sanitized()}" else sourceKey
-            frames.get(key)?.let { return@synchronized it }
-            val cachedSource = if (usePhoto) frames.get(sourceKey) else null
-            val photo = if (usePhoto && cachedSource == null) readPhoto() else null
-            if (cachedSource == null && photo == null) return@synchronized frame(procedural(palette)).also { frames.put(key, it) }
-            val source = cachedSource ?: frame(checkNotNull(photo)).also { frames.put(sourceKey, it) }
+            fun builtin(): WallpaperFrame {
+                val key = "$identity:builtin:$palette"
+                return frames.get(key) ?: frame(procedural(palette)).also { frames.put(key, it) }
+            }
+            if (!usePhoto) return@synchronized builtin()
+            val sourceKey = "$identity:photo:${file.lastModified()}:${file.length()}:${photoRevision.get()}"
             val factor = min(1f, 1600f / max(width, height).coerceAtLeast(1))
             val w = max(1, (width * factor).roundToInt()); val h = max(1, (height * factor).roundToInt())
+            val key = "$sourceKey:$w:$h:${transform.sanitized()}"
+            frames.get(key)?.let { return@synchronized it }
+            // Never cache a failed read under the photo key. It may become available
+            // again on the next unlock, or the user may change the fallback palette.
+            val source = frames.get(sourceKey) ?: readPhoto()?.let { frame(it).also { result -> frames.put(sourceKey, result) } }
+                ?: return@synchronized builtin()
             val composed = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             drawPhoto(Canvas(composed), source, w.toFloat(), h.toFloat(), transform)
             frame(composed).also { frames.put(key, it) }

@@ -1,6 +1,8 @@
 package dev.vitreo.launcher.core
 
 import dev.vitreo.launcher.island.IslandPreferences
+import dev.vitreo.launcher.island.latestAlert
+import dev.vitreo.launcher.data.Notice
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -58,5 +60,22 @@ class IslandLayoutTest {
         assertTrue(e.accept("one","updated body",now+2_000,now+2_000))
         assertTrue(e.accept("two","body",now,now))
         assertTrue(e.accept("one","updated body",now+40_000,now+40_000))
+    }
+
+    @Test fun alertBurstUsesNewestEligibleNotificationOnce() {
+        val events = IslandEvents()
+        val now = 100_000L
+        val message = Notice("chat", "example", "Chat", "Message", "Hello", now - 100, true, null)
+        val alerts = listOf(
+            message.copy(key = "secret", time = now, channelVisibility = android.app.Notification.VISIBILITY_SECRET),
+            message.copy(key = "player", time = now, mediaNotice = true),
+            message.copy(key = "old", time = now - 500),
+            message,
+            message.copy(key = "older", time = now - 600),
+            message.copy(key = "own", packageName = "vitreo", time = now),
+        )
+        val fresh = alerts.map { it.key }.toSet()
+        assertEquals(message, events.latestAlert(alerts, fresh, "vitreo", now))
+        assertNull(events.latestAlert(alerts, fresh, "vitreo", now + 100))
     }
 }

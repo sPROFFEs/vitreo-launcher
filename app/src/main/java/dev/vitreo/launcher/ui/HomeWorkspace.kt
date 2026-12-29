@@ -35,7 +35,7 @@ internal fun HomeWorkspace(page: HomeGridPage, rows: Int, rowHeight: Float, icon
     val reduced = LocalGlass.current.appearance.reducedEffects
     val cyber = LocalCyber.current
     val arrival = LocalHomeArrival.current
-    var origin by remember { mutableStateOf(Offset.Zero) }
+    val origin = remember { mutableStateOf(Offset.Zero) }
     val scroll = rememberScrollState()
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = (if (cyber) 18f else IosDesign.HomeInset).dp)) {
         val cellWidth = maxWidth / GRID_COLUMNS
@@ -47,8 +47,9 @@ internal fun HomeWorkspace(page: HomeGridPage, rows: Int, rowHeight: Float, icon
         }
         Box(Modifier.fillMaxWidth().verticalScroll(scroll, enabled = (rows * rowHeight).dp > maxHeight + 1.dp)
             .height((rows * rowHeight).dp).onGloballyPositioned {
-                origin = it.positionInRoot()
-                onContentBounds(Rect(origin, androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat())))
+                val point = it.positionInRoot()
+                origin.value = point
+                onContentBounds(Rect(point, androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat())))
             }) {
             if (page.clockPlacement != null || page.calendarPlacement != null) {
                 Box(Modifier.fillMaxSize().testTag("home_builtin_widgets")) {
@@ -92,8 +93,8 @@ internal fun HomeWorkspace(page: HomeGridPage, rows: Int, rowHeight: Float, icon
             page.apps.forEach { cell -> key(cell.entry.id) {
                 LauncherTile(cell.entry, apps, iconSize.dp, showLabels,
                     position(cell.column, cell.row).width(cellWidth).height(rowHeight.dp)
-                        .then(homeArrival(origin + with(density) { Offset((cellWidth * (cell.column + .5f)).toPx(), (rowHeight.dp * cell.row + iconSize.dp / 2).toPx()) },
-                            with(density) { iconSize.dp.toPx() }, cell.entry.id)).testTag("home_entry:${cell.entry.id}"),
+                        .then(homeArrival(with(density) { Offset((cellWidth * (cell.column + .5f)).toPx(), (rowHeight.dp * cell.row + iconSize.dp / 2).toPx()) },
+                            with(density) { iconSize.dp.toPx() }, cell.entry.id, origin)).testTag("home_entry:${cell.entry.id}"),
                     editing, draggedApp == cell.entry.id, onClick = { onOpen(cell.entry, it) },
                     onActions = { onActions(cell.entry, it) }, onBounds = { onBounds(cell.entry.id, it) },
                     onRemove = { onRemove(cell.entry) }, groupingHover = groupingHover == cell.entry.id, groupingTarget = groupingTarget == cell.entry.id)

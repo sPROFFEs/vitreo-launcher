@@ -62,7 +62,8 @@ object SystemBridge {
     private val controllers = mutableListOf<MediaController>()
     private var selected: MediaController? = null
     private var artworkSource: Bitmap? = null
-    private var artworkPreview: Bitmap? = null
+    private var mediaJob: Job? = null
+    private var mediaPending = false
     private var observing = false
     private val sessions = MediaSessionManager.OnActiveSessionsChangedListener { refreshSessions() }
     private val callback = object : MediaController.Callback() {
@@ -127,26 +128,33 @@ object SystemBridge {
                 postedKeys.clear()
                 val notices = withContext(Dispatchers.IO) {
                     val labels = mutableMapOf<String, String>()
-                    val rankingMap = listener.currentRanking
                     try {
+                        val rankingMap = listener.currentRanking
                         listener.activeNotifications.asSequence()
                             .filter { it.user == Process.myUserHandle() && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
-                            .sortedByDescending { it.postTime }.take(100).map { sbn ->
+                            .sortedByDescending { it.postTime }.take(100).mapNotNull { sbn ->
                                 ensureActive()
-                                val n = sbn.notification
-                                val channel = NotificationListenerService.Ranking().let { ranking ->
-                                    if (rankingMap.getRanking(sbn.key, ranking)) ranking.channel else null
+                                try {
+                                    val n = sbn.notification
+                                    val channel = NotificationListenerService.Ranking().let { ranking ->
+                                        if (rankingMap.getRanking(sbn.key, ranking)) ranking.channel else null
+                                    }
+                                    val app = labels.getOrPut(sbn.packageName) { runCatching { listener.packageManager.getApplicationLabel(
+                                        listener.packageManager.getApplicationInfo(sbn.packageName, 0)).toString() }.getOrDefault(sbn.packageName) }
+                                    Notice(sbn.key, sbn.packageName, app.take(160), n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.take(256).orEmpty(),
+                                        (n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: n.extras.getCharSequence(Notification.EXTRA_TEXT))?.toString()?.take(2000).orEmpty(),
+                                        sbn.postTime, sbn.isClearable, n.contentIntent,
+                                        n.actions.orEmpty().filter { it.remoteInputs.isNullOrEmpty() }.take(3).mapNotNull action@{
+                                            val intent = it.actionIntent ?: return@action null
+                                            NoticeAction(it.title?.toString()?.take(80).orEmpty(), intent)
+                                        }, ongoing = sbn.isOngoing, mediaNotice = n.extras.containsKey(Notification.EXTRA_MEDIA_SESSION), appIcon = NoticeIcons.load(listener, sbn.packageName, n.smallIcon), visibility = n.visibility, channelVisibility = channel?.lockscreenVisibility ?: NotificationListenerService.Ranking.VISIBILITY_NO_OVERRIDE,
+                                        channelId = n.channelId.orEmpty(), channelName = channel?.name?.toString()?.take(160).orEmpty())
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: RuntimeException) {
+                                    // Malformed extras should only affect the notification that supplied them.
+                                    null
                                 }
-                                val app = labels.getOrPut(sbn.packageName) { runCatching { listener.packageManager.getApplicationLabel(
-                                    listener.packageManager.getApplicationInfo(sbn.packageName, 0)).toString() }.getOrDefault(sbn.packageName) }
-                                Notice(sbn.key, sbn.packageName, app.take(160), n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.take(256).orEmpty(),
-                                    (n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: n.extras.getCharSequence(Notification.EXTRA_TEXT))?.toString()?.take(2000).orEmpty(),
-                                    sbn.postTime, sbn.isClearable, n.contentIntent,
-                                    n.actions.orEmpty().filter { it.remoteInputs.isNullOrEmpty() }.take(3).mapNotNull {
-                                        val intent = it.actionIntent ?: return@mapNotNull null
-                                        NoticeAction(it.title?.toString()?.take(80).orEmpty(), intent)
-                                    }, ongoing = sbn.isOngoing, mediaNotice = n.extras.containsKey(Notification.EXTRA_MEDIA_SESSION), appIcon = NoticeIcons.load(listener, sbn.packageName, n.smallIcon), visibility = n.visibility, channelVisibility = channel?.lockscreenVisibility ?: NotificationListenerService.Ranking.VISIBILITY_NO_OVERRIDE,
-                                    channelId = n.channelId.orEmpty(), channelName = channel?.name?.toString()?.take(160).orEmpty())
                             }.toList()
                     } catch (e: CancellationException) { throw e }
                     catch (_: Exception) { emptyList() }
@@ -154,7 +162,7 @@ object SystemBridge {
                 if (generation != noticeGeneration || service !== listener || !notifications || !hasAccess(listener)) return@launch
                 mutable.value = mutable.value.copy(notices = notices)
                 dev.vitreo.launcher.island.NotificationIsland.inbox(notices)
-                notices.filter { it.key in fresh }.forEach { dev.vitreo.launcher.island.NotificationIsland.posted(it) }
+                if (fresh.isNotEmpty()) dev.vitreo.launcher.island.NotificationIsland.posted(notices, fresh)
             } finally {
                 if (generation == noticeGeneration) {
                     noticeJob = null
@@ -185,10 +193,16 @@ object SystemBridge {
             bindControllers(manager?.getActiveSessions(component(context)).orEmpty())
         }.onFailure { stopMedia() }
     }
+    private fun cancelMediaRead() {
+        mediaJob?.cancel()
+        mediaJob = null
+        mediaPending = false
+    }
     private fun stopMedia() {
+        cancelMediaRead()
         controllers.forEach { runCatching { it.unregisterCallback(callback) } }; controllers.clear(); selected = null
         if (observing) runCatching { manager?.removeOnActiveSessionsChangedListener(sessions) }
-        observing = false; manager = null; artworkSource = null; artworkPreview = null
+        observing = false; manager = null; artworkSource = null
         mutable.value = mutable.value.copy(media = NowPlaying())
     }
     private fun refreshSessions() {
@@ -201,35 +215,68 @@ object SystemBridge {
         }.onFailure { stopMedia() }
     }
     private fun bindControllers(values: List<MediaController>) {
+        cancelMediaRead()
+        if (selected !in values) selected = null
         controllers.forEach { runCatching { it.unregisterCallback(callback) } }
         controllers.clear(); controllers.addAll(values.take(12))
         controllers.forEach { runCatching { it.registerCallback(callback, handler) } }
         publishMedia()
     }
+    private data class MediaRead(
+        val player: MediaController? = null,
+        val source: Bitmap? = null,
+        val snapshot: NowPlaying = NowPlaying(),
+    )
+
     private fun publishMedia() {
-        if (!media) return
-        val current = selectMediaSession(controllers) { it.playbackState?.state }
-        selected = current
-        val snapshot = runCatching {
-            if (current == null) { artworkSource = null; artworkPreview = null; return@runCatching NowPlaying() }
-            val metadata = current.metadata
-            val playback = current.playbackState
-            val art = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-            val validArt = art?.takeUnless { it.isRecycled }
-            if (validArt !== artworkSource) {
-                artworkSource = validArt
-                artworkPreview = validArt?.let {
-                    val factor = minOf(1f, 512f / maxOf(it.width, it.height))
-                    if (factor < 1f) Bitmap.createScaledBitmap(it, (it.width * factor).toInt().coerceAtLeast(1), (it.height * factor).toInt().coerceAtLeast(1), true) else it
-                }
+        if (!media || !observing) return
+        mediaPending = true
+        if (mediaJob?.isActive == true) return
+        mediaJob = scope.launch {
+            while (mediaPending) {
+                // Metadata and playback changes commonly arrive together. One
+                // reader handles both, with at most one follow-up during slow IPC.
+                delay(16)
+                mediaPending = false
+                val players = controllers.toList()
+                val source = artworkSource
+                val preview = mutable.value.media.artwork
+                val result = withContext(Dispatchers.IO) { readMedia(players, source, preview) }
+                ensureActive()
+                selected = result.player
+                artworkSource = result.source
+                mutable.value = mutable.value.copy(media = result.snapshot)
             }
-            NowPlaying(current.packageName, (metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: metadata?.getString(MediaMetadata.METADATA_KEY_TITLE))?.take(256) ?: "Audio",
-                metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)?.take(256).orEmpty(), artworkPreview,
-                playback?.state == PlaybackState.STATE_PLAYING, playback?.actions ?: 0,
-                playback?.position?.coerceAtLeast(0) ?: 0, metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0) ?: 0,
-                playback?.lastPositionUpdateTime ?: 0, playback?.playbackSpeed ?: 0f)
-        }.getOrDefault(NowPlaying())
-        mutable.value = mutable.value.copy(media = snapshot)
+        }
+    }
+
+    private fun readMedia(players: List<MediaController>, source: Bitmap?, preview: Bitmap?): MediaRead {
+        val states = mutableMapOf<MediaController, PlaybackState>()
+        val current = selectMediaSession(players) { player ->
+            player.playbackState?.also { states[player] = it }?.state
+        } ?: return MediaRead()
+        val playback = states.getValue(current)
+        return try {
+            val metadata = current.metadata
+            val art = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+                ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+            val validArt = art?.takeUnless { it.isRecycled }
+            val thumbnail = if (validArt === source) preview else validArt?.let {
+                val factor = minOf(1f, 512f / maxOf(it.width, it.height))
+                if (factor < 1f) Bitmap.createScaledBitmap(it, (it.width * factor).toInt().coerceAtLeast(1),
+                    (it.height * factor).toInt().coerceAtLeast(1), true) else it
+            }
+            val title = metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+                ?: metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            MediaRead(current, validArt, NowPlaying(current.packageName, title?.take(256) ?: "Audio",
+                metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)?.take(256).orEmpty(), thumbnail,
+                playback.state == PlaybackState.STATE_PLAYING, playback.actions,
+                playback.position.coerceAtLeast(0), metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0) ?: 0,
+                playback.lastPositionUpdateTime, playback.playbackSpeed))
+        } catch (_: RuntimeException) {
+            MediaRead()
+        }
     }
     fun command(code: Int): Boolean = runCatching {
         val player = selected ?: return false

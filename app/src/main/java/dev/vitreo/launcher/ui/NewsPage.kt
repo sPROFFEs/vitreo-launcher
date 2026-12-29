@@ -34,6 +34,7 @@ import dev.vitreo.launcher.core.Appearance
 import dev.vitreo.launcher.core.NewsSettings
 import dev.vitreo.launcher.news.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -60,28 +61,38 @@ fun NewsPage(settings: NewsSettings, active: Boolean, onSettings: () -> Unit, on
         }
     }
     val visible = active && resumed && focused
-    var feed by remember(settings.market, settings.topic, settings.provider, settings.fallback) { mutableStateOf(NewsFeed()) }
-    var loading by remember { mutableStateOf(false) }
-    var refresh by remember { mutableIntStateOf(0) }
-    var handled by remember { mutableIntStateOf(0) }
-    LaunchedEffect(settings.market, settings.topic, settings.provider, settings.fallback, visible, refresh, repository) {
+    // Image visibility changes presentation only. A different feed starts with
+    // its own refresh counter and cannot inherit an in-flight manual refresh.
+    val query = settings.copy(images = true)
+    var feed by remember(query, repository) { mutableStateOf(NewsFeed()) }
+    var refresh by remember(query, repository) { mutableIntStateOf(0) }
+    var handled by remember(query, repository) { mutableIntStateOf(0) }
+    var loading by remember(query, repository, visible, refresh) { mutableStateOf(visible) }
+    LaunchedEffect(query, visible, refresh, repository) {
         if (!visible) return@LaunchedEffect
-        loading = true
+        val request = refresh
         try {
-            if (feed.articles.isEmpty()) feed = repository.cached(settings)
-            val request = refresh
-            feed = repository.load(settings, force = request != handled)
+            if (feed.articles.isEmpty()) {
+                val cached = repository.cached(settings)
+                ensureActive()
+                feed = cached
+            }
+            val result = repository.load(settings, force = request != handled)
+            ensureActive()
+            feed = result
             handled = request
         } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { feed = feed.copy(error = newsError(e)) }
-        finally { loading = false }
+        catch (e: Exception) {
+            ensureActive()
+            feed = feed.copy(error = newsError(e))
+        } finally { loading = false }
     }
     val ink = LocalGlassContentColor.current
     val reduced = LocalGlass.current.appearance.reducedEffects
     val expectedSource = if (settings.provider == "google") "Google News" else settings.directEndpoint().publisher
     val actualSource = if (feed.articles.isEmpty()) expectedSource else feed.sourceName
     val topics = settings.availableTopics()
-    PullToRefreshBox(isRefreshing = loading, onRefresh = { refresh++ }, modifier = Modifier.fillMaxSize().testTag("news_page")) {
+    PullToRefreshBox(isRefreshing = loading, onRefresh = { if (!loading) refresh++ }, modifier = Modifier.fillMaxSize().testTag("news_page")) {
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 21.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(bottom = 30.dp)) {
             item(key = "header") {
@@ -121,7 +132,7 @@ fun NewsPage(settings: NewsSettings, active: Boolean, onSettings: () -> Unit, on
                         Text(feed.error ?: "No headlines yet.", color = ink)
                         if (feed.articles.isNotEmpty()) Text("Showing saved headlines.", color = ink.copy(alpha = .7f), fontSize = 13.sp)
                         Row(Modifier.horizontalScroll(rememberScrollState())) {
-                            TextButton(onClick = { refresh++ }, modifier = Modifier.testTag("news_retry")) { Text("Try again", color = ink) }
+                            TextButton(onClick = { refresh++ }, enabled = !loading, modifier = Modifier.testTag("news_retry")) { Text("Try again", color = ink) }
                             TextButton(onClick = onSettings) { Text("News settings", color = ink) }
                         }
                         TextButton(onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,

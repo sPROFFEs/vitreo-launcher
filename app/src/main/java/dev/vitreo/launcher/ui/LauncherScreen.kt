@@ -112,7 +112,10 @@ private class IconLanding(val entry: HomeEntry, from: Offset, val target: Offset
 }
 private data class AppDragTarget(val slot: HomeDropSlot, val page: Int, val group: String?)
 private data class HomeCellKey(val page: Int, val id: String)
-private data class WidgetDragSession(val placement: HomeWidgetPlacement, val position: Offset)
+private class WidgetDragSession(val placement: HomeWidgetPlacement, point: Offset, val grabOffset: Offset) {
+    var position by mutableStateOf(point)
+    val center get() = position - grabOffset
+}
 
 @Composable
 fun LauncherScreen(model: LauncherViewModel, homeSerial: Int, appReturnSerial: Int, defaultHome: Boolean,
@@ -191,12 +194,11 @@ fun LauncherScreen(model: LauncherViewModel, homeSerial: Int, appReturnSerial: I
     }
     DisposableEffect(widgets, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_START) { widgets.refresh(); widgets.host.startListening() }
-            if (event == Lifecycle.Event.ON_STOP) widgets.host.stopListening()
+            if (event == Lifecycle.Event.ON_START) { widgets.refresh(); runCatching { widgets.host.startListening() } }
+            if (event == Lifecycle.Event.ON_STOP) runCatching { widgets.host.stopListening() }
         }
         lifecycle.addObserver(observer)
-        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) widgets.host.startListening()
-        onDispose { lifecycle.removeObserver(observer); widgets.host.stopListening() }
+        onDispose { lifecycle.removeObserver(observer); runCatching { widgets.host.stopListening() } }
     }
     val geometry = remember(workspaceSize, workspaceWasEditing, appearance.iconSize, appearance.themePreset, density.density, density.fontScale) {
         // The edit toolbar uses 33dp more space. Keep the same rows/pages when
@@ -223,9 +225,13 @@ fun LauncherScreen(model: LauncherViewModel, homeSerial: Int, appReturnSerial: I
     }
     LaunchedEffect(widgets.lastAddedId) { if (widgets.lastAddedId >= 0) revealWidget = widgets.lastAddedId }
     LaunchedEffect(revealWidget, homeGrid) {
-        if (revealWidget >= 0) {
-            val index = homeGrid.indexOfFirst { page -> page.widgets.any { it.id == revealWidget } }
-            pager.animateScrollToPage(if (index >= 0) index + 1 else 0)
+        if (revealWidget != -1) {
+            val index = homeGrid.indexOfFirst { page ->
+                page.clockPlacement?.id == revealWidget || page.calendarPlacement?.id == revealWidget ||
+                    page.widgets.any { it.id == revealWidget }
+            }
+            val page = if (index >= 0) index + 1 else 0
+            if (appearance.reducedEffects) pager.scrollToPage(page) else pager.animateScrollToPage(page)
             revealWidget = -1
         }
     }
@@ -307,7 +313,7 @@ fun LauncherScreen(model: LauncherViewModel, homeSerial: Int, appReturnSerial: I
             try { context.startActivity(intent); return } catch (_: Exception) { /* Try a known launcher activity. */ }
         }
         val family = when (kind) { "timer", "alarms" -> "clock"; else -> kind }
-        val app = ui.apps.firstOrNull { family in searchKey(it.label) || family in it.packageName.lowercase() }
+        val app = ui.apps.firstOrNull { family in it.labelKey || family in it.packageKey }
         if (app != null) launch(app.id)
         else model.message("No $family app is available in this profile.")
     }
@@ -350,9 +356,12 @@ fun LauncherScreen(model: LauncherViewModel, homeSerial: Int, appReturnSerial: I
             delay(1_500)
             // Recover if an OEM refused the task switch without throwing an exception.
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                launching = false
-                departure.animateTo(0f, LauncherMotion.close())
+                // Reset before clearing the effect key, otherwise recomposition
+                // cancels this animation and leaves Home permanently scaled down.
+                if (appearance.reducedEffects) departure.snapTo(0f)
+                else departure.animateTo(0f, LauncherMotion.close())
                 launchOrigin = null
+                launching = false
             }
         }
     }
@@ -377,7 +386,7 @@ fun LauncherScreen(model: LauncherViewModel, homeSerial: Int, appReturnSerial: I
         }
         val app = ui.apps.firstOrNull {
             val p = it.packageName.lowercase()
-            val l = searchKey(it.label)
+            val l = it.labelKey
             "clock" in p || "deskclock" in p || "reloj" in l || "clock" in l || "alarm" in l || "alarma" in l
         }
         if (app != null) {
@@ -413,7 +422,7 @@ fun LauncherScreen(model: LauncherViewModel, homeSerial: Int, appReturnSerial: I
         }
         val app = ui.apps.firstOrNull {
             val p = it.packageName.lowercase()
-            val l = searchKey(it.label)
+            val l = it.labelKey
             "calendar" in p || "calendario" in l || "calendar" in l || "agenda" in l
         }
         if (app != null) {
@@ -504,7 +513,7 @@ fun LauncherScreen(model: LauncherViewModel, homeSerial: Int, appReturnSerial: I
             modalPresent -> closeSurface()
             editing -> { editing = false; drag = null; landing = null; previewHome = null; widgetDrag = null }
             todayEditing -> todayEditing = false
-            pager.currentPage != 1 -> scope.launch { pager.animateScrollToPage(1) }
+            pager.currentPage != 1 -> scope.launch { if (appearance.reducedEffects) pager.scrollToPage(1) else pager.animateScrollToPage(1) }
         }
     }
     val openEntry: (HomeEntry, Rect?) -> Unit = { entry, source ->
@@ -575,7 +584,10 @@ fun LauncherScreen(model: LauncherViewModel, homeSerial: Int, appReturnSerial: I
             folderTarget = null
             // The page index changes halfway through a scroll. Its animation belongs
             // to the screen, so changing edge/ending the drag cannot strand it there.
-            scope.launch { pager.animateScrollToPage(target, animationSpec = tween(260, easing = FastOutSlowInEasing)) }.join()
+            scope.launch {
+                if (appearance.reducedEffects) pager.scrollToPage(target)
+                else pager.animateScrollToPage(target, animationSpec = tween(260, easing = FastOutSlowInEasing))
+            }.join()
         }
     }
     fun homeCenter(entry: HomeEntry, entries: List<HomeEntry>): Offset? {
@@ -598,11 +610,17 @@ fun LauncherScreen(model: LauncherViewModel, homeSerial: Int, appReturnSerial: I
         widgetDrag?.let { session ->
             if (workspaceBounds.contains(session.position)) {
                 val inset = (if (appearance.themePreset == 1) 18f else IosDesign.HomeInset) * density.density
-                val width = workspaceBounds.width - inset * 2
-                val column = ((session.position.x - workspaceBounds.left - inset) / (width / GRID_COLUMNS)).toInt()
-                val row = ((session.position.y - workspaceBounds.top) / (rowHeight * density.density)).toInt()
-                widgets.placeOnHome(session.placement.copy(page = pager.currentPage - 1,
-                    column = column.coerceIn(0, GRID_COLUMNS - session.placement.columns), row = row.coerceAtLeast(0)))
+                val page = if (pager.isScrollInProgress) pager.targetPage else pager.currentPage
+                val content = homeContents[page]
+                val cellWidth = ((content?.width ?: (workspaceBounds.width - inset * 2)) / GRID_COLUMNS).coerceAtLeast(1f)
+                val contentTop = content?.top ?: workspaceBounds.top
+                // The floating card and saved placement share the same center, even
+                // when the user grabbed an edge or scrolled down before dragging.
+                val column = ((session.center.x - workspaceBounds.left - inset) / cellWidth - session.placement.columns / 2f).roundToInt()
+                val row = ((session.center.y - contentTop) / (rowHeight * density.density) - session.placement.rows / 2f).roundToInt()
+                widgets.placeOnHome(session.placement.copy(page = page - 1,
+                    column = column.coerceIn(0, GRID_COLUMNS - session.placement.columns),
+                    row = row.coerceIn(0, (geometry.rows - session.placement.rows).coerceAtLeast(0))))
                 revealWidget = session.placement.id
             }
         }
@@ -651,7 +669,7 @@ fun LauncherScreen(model: LauncherViewModel, homeSerial: Int, appReturnSerial: I
             }
             allWidgets.firstOrNull { it.id == widgetId }?.let {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                widgetDrag = WidgetDragSession(it, global)
+                widgetDrag = WidgetDragSession(it, global, global - (picked?.value?.center ?: global))
             }
         }
         val entry = ui.layout.home.firstOrNull { it.id == id } ?: id?.takeIf { it in ui.layout.dock }?.let(HomeEntry::App)
@@ -716,13 +734,16 @@ fun LauncherScreen(model: LauncherViewModel, homeSerial: Int, appReturnSerial: I
                     if (!pulling && (iconDragging || picked != null && distance.getDistance() > viewConfiguration.touchSlop &&
                             (editingAtDown || startedOnIcon && change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis))) {
                         if (!iconDragging) {
-                            actionTarget = null; choiceSheet = null; actionReturn = null
-                            startDrag(down.position); iconDragging = drag != null || widgetDrag != null
+                            actionTarget = null
+                            choiceSheet = null
+                            actionReturn = null
+                            startDrag(down.position)
+                            iconDragging = drag != null || widgetDrag != null
                         }
                         if (iconDragging) {
                             change.consume()
                             drag?.position = change.position + rootPosition
-                            widgetDrag = widgetDrag?.copy(position = change.position + rootPosition)
+                            widgetDrag?.position = change.position + rootPosition
                             continue
                         }
                     }
@@ -947,8 +968,8 @@ fun LauncherScreen(model: LauncherViewModel, homeSerial: Int, appReturnSerial: I
                 val cardWidth = with(density) { (geometry.cells.cellWidth * session.placement.columns).dp }
                 val cardHeight = with(density) { (rowHeight * session.placement.rows).dp }
                 Box(Modifier.offset {
-                    IntOffset((session.position.x - rootPosition.x - cardWidth.toPx() / 2f).roundToInt(),
-                        (session.position.y - rootPosition.y - cardHeight.toPx() / 2f).roundToInt())
+                    IntOffset((session.center.x - rootPosition.x - cardWidth.toPx() / 2f).roundToInt(),
+                        (session.center.y - rootPosition.y - cardHeight.toPx() / 2f).roundToInt())
                 }.size(cardWidth, cardHeight).graphicsLayer {
                     scaleX = 1.05f; scaleY = 1.05f
                     alpha = 0.92f

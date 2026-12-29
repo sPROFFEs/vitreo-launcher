@@ -78,6 +78,9 @@ class VitreoKeyboard : InputMethodService() {
             } else acceptSuggestion(word)
         }
         it.moveCursor = { delta ->
+            doubleSpace.reset()
+            undo = null
+            skipNextSpace = false
             finishCode()
             repeat(kotlin.math.abs(delta)) {
                 sendDownUpKeyEvents(if (delta > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT)
@@ -100,6 +103,10 @@ class VitreoKeyboard : InputMethodService() {
         personal = personalWords(keyboardPrefs().getString("personalWords", "").orEmpty())
         val previous = visibleEditor
         visibleEditor = info
+        // Never carry cursor-relative edits or space timing across editor connections.
+        undo = null
+        skipNextSpace = false
+        doubleSpace.reset()
         if (restarting && previous != null && previous.packageName == info.packageName &&
             previous.fieldId == info.fieldId && previous.inputType == info.inputType &&
             previous.imeOptions == info.imeOptions && config == options) {
@@ -110,15 +117,12 @@ class VitreoKeyboard : InputMethodService() {
             scheduleSuggestions()
             return
         }
-        undo = null
-        skipNextSpace = false
         config = options
         type = info.inputType
         sensitive = privateEditor(type, info.imeOptions)
         action = enterAction(info.imeOptions)
         layer = initialLayer(type)
         lastShift = 0
-        doubleSpace.reset()
         shift = Shift.Off
         clearCode()
         val byId = catalog.profiles.associateBy { it.id }
@@ -187,14 +191,8 @@ class VitreoKeyboard : InputMethodService() {
             else -> kana(before.lastOrNull() ?: return false, text)
         } ?: return false
         if (!connection.getSelectedText(0).isNullOrEmpty()) return false
-        connection.beginBatchEdit()
-        try {
-            if (edit.count > 0 && !connection.deleteSurroundingText(edit.count, 0)) return false
-            connection.commitText(edit.text, 1)
-        } finally {
-            connection.endBatchEdit()
-        }
-        return true
+        if (edit.count > before.length) return false
+        return connection.replaceBeforeCursor(WordEdit(before.takeLast(edit.count), edit.text))
     }
 
     private var personal = emptyList<String>()
@@ -211,8 +209,9 @@ class VitreoKeyboard : InputMethodService() {
     }
 
     private fun suggestions(connection: InputConnection, locale: Locale, words: List<String>, nextWords: Boolean): List<Suggestion> {
-        val text = connection.getSurroundingText(192, 1, 0) ?: return emptyList()
-        if (text.selectionStart != text.selectionEnd || text.text.getOrNull(text.selectionEnd)?.isLetterOrDigit() == true)
+        val text = try { connection.getSurroundingText(192, 1, 0) } catch (_: RuntimeException) { null }
+            ?: return emptyList()
+        if (text.selectionStart !in 0..text.text.length || text.selectionStart != text.selectionEnd || text.text.getOrNull(text.selectionEnd)?.isLetterOrDigit() == true)
             return emptyList()
         return Predictions.suggest(text.text.take(text.selectionStart).toString(), locale, words, nextWords)
     }
@@ -287,8 +286,9 @@ class VitreoKeyboard : InputMethodService() {
     }
 
     private fun editAtCursor(connection: InputConnection, previous: Undo?): Boolean {
-        val text = connection.getSurroundingText(64, 1, 0) ?: return false
-        if (text.selectionStart != text.selectionEnd) return false
+        val text = try { connection.getSurroundingText(64, 1, 0) } catch (_: RuntimeException) { null }
+            ?: return false
+        if (text.selectionStart !in 0..text.text.length || text.selectionStart != text.selectionEnd) return false
         val following = text.text.getOrNull(text.selectionEnd)
         if (following != null && !following.isWhitespace()) return false
         val before = text.text.take(text.selectionStart).toString()
@@ -299,16 +299,7 @@ class VitreoKeyboard : InputMethodService() {
             val match = Predictions.automaticEdit(before, language.profile.locale, config, personal) ?: return false
             WordEdit(match.original, match.replacement + " ")
         }
-        connection.beginBatchEdit()
-        try {
-            if (!connection.deleteSurroundingText(edit.original.length, 0)) return false
-            if (!connection.commitText(edit.replacement, 1)) {
-                connection.commitText(edit.original, 1)
-                return false
-            }
-        } finally {
-            connection.endBatchEdit()
-        }
+        if (!connection.replaceBeforeCursor(edit)) return false
         if (previous == null) {
             undo = Undo(edit, text.offset + text.selectionStart + edit.replacement.length - edit.original.length)
         } else {
@@ -372,16 +363,8 @@ class VitreoKeyboard : InputMethodService() {
                     return
                 }
                 if (code.isNotEmpty()) finishCode()
-                if (secondSpace && config.doubleSpace && plainProse(type) &&
-                    connection.getTextBeforeCursor(2, 0)?.let { it.length == 2 && it[0].isLetterOrDigit() && it[1] == ' ' } == true) {
-                    connection.beginBatchEdit()
-                    try {
-                        connection.deleteSurroundingText(1, 0)
-                        connection.commitText(". ", 1)
-                    } finally {
-                        connection.endBatchEdit()
-                    }
-                } else connection.commitText(text, 1)
+                val shortcut = secondSpace && config.doubleSpace && plainProse(type) && connection.tryPeriod()
+                if (!shortcut) connection.commitText(text, 1)
                 updateCaps()
                 if (config.spaceReturns && key == SPACE && layer in listOf(Layer.Numbers, Layer.Symbols)) {
                     layer = Layer.Letters

@@ -9,6 +9,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.tensorflow.lite.Interpreter
 import java.io.File
+import java.lang.ref.WeakReference
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
@@ -19,33 +20,54 @@ import kotlin.math.max
 object DepthWallpaper {
     private const val SIZE = 257
     private val mutex = Mutex()
-    private var cachedKey: String? = null
-    private var cachedMask: Bitmap? = null
+    private class CachedMask(val key: String, bitmap: Bitmap, val mask: Bitmap?) {
+        val source = WeakReference(bitmap)
+        val generation = bitmap.generationId
+    }
+    private var cached: CachedMask? = null
 
     suspend fun mask(context: Context, source: Bitmap): Bitmap? = withContext(Dispatchers.Default) {
         mutex.withLock {
-            val key = digest(source)
-            if (cachedKey == key) return@withLock cachedMask
-            val result = try {
-                val directory = File(context.cacheDir, "wallpaper-depth-v1").apply { mkdirs() }
+            if (source.isRecycled) return@withLock null
+            val previous = cached
+            // Home and Lock share frames. Do not hash the same megapixel bitmap
+            // on each wake, or retain it after the wallpaper cache evicts it.
+            if (previous != null && previous.source.get() === source && previous.generation == source.generationId)
+                return@withLock previous.mask
+            try {
+                val key = digest(source)
+                if (previous?.key == key) {
+                    cached = CachedMask(key, source, previous.mask)
+                    return@withLock previous.mask
+                }
+                currentCoroutineContext().ensureActive()
+                val directory = File(context.cacheDir, "wallpaper-depth-v1")
                 val file = File(directory, "$key.png")
-                val stored = if (file.isFile) AtomicFile(file).openRead().use { BitmapFactory.decodeStream(it) } else null
+                val stored = runCatching {
+                    if (file.isFile) AtomicFile(file).openRead().use { BitmapFactory.decodeStream(it) } else null
+                }.getOrNull()
                 val bitmap = stored?.takeIf { it.width == SIZE && it.height == SIZE } ?: infer(context, source).also { image ->
                     currentCoroutineContext().ensureActive()
-                    val atomic = AtomicFile(file); val stream = atomic.startWrite()
-                    try { check(image.compress(Bitmap.CompressFormat.PNG, 100, stream)); atomic.finishWrite(stream) }
-                    catch (e: Exception) { atomic.failWrite(stream); throw e }
-                    directory.listFiles()?.filter { it.name != file.name }?.forEach { it.delete() }
+                    // A full cache partition must not discard a valid in-memory mask.
+                    runCatching {
+                        directory.mkdirs()
+                        val atomic = AtomicFile(file)
+                        val stream = atomic.startWrite()
+                        try { check(image.compress(Bitmap.CompressFormat.PNG, 100, stream)); atomic.finishWrite(stream) }
+                        catch (e: Exception) { atomic.failWrite(stream); throw e }
+                        directory.listFiles()?.filter { it.name != file.name }?.forEach { it.delete() }
+                    }
                 }
                 val pixels = IntArray(SIZE * SIZE)
                 bitmap.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
-                bitmap.takeIf { DepthMaskPolicy.usable(pixels.map { Color.alpha(it) }.toIntArray()) }
+                for (i in pixels.indices) pixels[i] = Color.alpha(pixels[i])
+                val result = bitmap.takeIf { DepthMaskPolicy.usable(pixels) }
+                cached = CachedMask(key, source, result)
+                result
             } catch (e: CancellationException) { throw e }
               catch (_: Exception) { null }
               catch (_: LinkageError) { null }
               catch (_: OutOfMemoryError) { null }
-            cachedKey = key; cachedMask = result
-            result
         }
     }
 

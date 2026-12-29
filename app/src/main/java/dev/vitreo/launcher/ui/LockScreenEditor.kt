@@ -63,7 +63,9 @@ internal fun LockScreenEditor(appearance: Appearance, onCancel: () -> Unit, onSa
                 WindowCompat.setDecorFitsSystemWindows(it, false)
                 it.attributes = it.attributes.apply { layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
                 WindowCompat.getInsetsController(it, view).apply {
-                    hide(WindowInsetsCompat.Type.navigationBars())
+                    // The editor has controls at the bottom. Keep navigation available
+                    // and avoid a first-run immersive prompt taking focus from the dialog.
+                    show(WindowInsetsCompat.Type.navigationBars())
                     isAppearanceLightStatusBars = false
                     if (appearance.homeStatusBar) hide(WindowInsetsCompat.Type.statusBars()) else show(WindowInsetsCompat.Type.statusBars())
                 }

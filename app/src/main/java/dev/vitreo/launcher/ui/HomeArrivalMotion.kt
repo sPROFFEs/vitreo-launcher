@@ -16,13 +16,25 @@ val LocalHomeArrival = staticCompositionLocalOf {
 }
 
 @Composable
-fun homeArrival(center: Offset, iconSize: Float, entryId: String): Modifier {
+fun homeArrival(center: Offset, iconSize: Float, entryId: String, origin: State<Offset>? = null): Modifier {
     val motion = LocalHomeArrival.current
     if (!motion.enabled) return Modifier
     return Modifier.graphicsLayer {
-        val p = homeArrivalProgress(center.x, center.y, motion.width, motion.height, motion.progress.value)
-        val offset = homeArrivalOffset(center.x, center.y, motion.width, motion.height, iconSize, p)
-        translationX = offset.x; translationY = offset.y
+        // Observe the page position only during an unlock. A settled workspace
+        // does not need to recompose its tiles on every frame of a page swipe.
+        val timeline = motion.progress.value
+        val p = if (timeline < 1f) {
+            val point = center + (origin?.value ?: Offset.Zero)
+            val progress = homeArrivalProgress(point.x, point.y, motion.width, motion.height, timeline)
+            val offset = homeArrivalOffset(point.x, point.y, motion.width, motion.height, iconSize, progress)
+            translationX = offset.x
+            translationY = offset.y
+            progress
+        } else {
+            translationX = 0f
+            translationY = 0f
+            1f
+        }
         val appSettle = if (entryId == motion.launchOrigin) motion.appDepth.value * .045f else 0f
         scaleX = .9f + .1f * p - appSettle
         scaleY = scaleX

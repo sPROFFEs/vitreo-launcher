@@ -57,6 +57,10 @@ class StateStoreDeviceTest {
         val frame = WallpaperStore(context).load(usePhoto = true, palette = 2)
         assertTrue(frame.sharp.width > 0 && frame.sharp.height > 0)
         assertTrue(frame.frosted.width > 0 && frame.frosted.height > 0)
+        val store = WallpaperStore(context)
+        val changed = store.load(usePhoto = true, palette = 0)
+        assertTrue(changed.sharp.sameAs(store.load(usePhoto = false, palette = 0).sharp))
+        assertTrue(!frame.sharp.sameAs(changed.sharp))
     }
     @Test fun fittingPhotoKeepsBothEdgesAndPreservesTheOriginalForLaterEdits() {
         val photo = Bitmap.createBitmap(160, 90, Bitmap.Config.ARGB_8888)

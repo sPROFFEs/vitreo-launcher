@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import dev.vitreo.launcher.core.*
 import dev.vitreo.launcher.data.AppRecord
+import dev.vitreo.launcher.data.AppSearchIndex
 
 @Composable
 fun NewFolderSheet(apps: List<AppRecord>, onClose: () -> Unit, onCreate: (List<String>, String) -> Unit) {
@@ -21,7 +22,8 @@ fun NewFolderSheet(apps: List<AppRecord>, onClose: () -> Unit, onCreate: (List<S
     var query by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val records = remember(apps) { apps.associateBy { it.id } }
-    val visible = remember(apps, query) { apps.filter { searchKey(query) in searchKey(it.label) }.sortedBy { searchKey(it.label) } }
+    val index = remember(apps) { AppSearchIndex(apps) }
+    val visible = remember(index, query) { index.results(query, includePackages = false) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().imePadding().testTag("new_folder")) {
         SheetHeader("Create Folder", onClose)
         OutlinedTextField(name, { name = it.take(48) }, Modifier.fillMaxWidth().padding(horizontal = 20.dp), label = { Text("Folder name") }, singleLine = true)

@@ -16,6 +16,7 @@ import android.os.Process
 import android.os.Build
 import android.util.LruCache
 import androidx.core.graphics.drawable.toBitmap
+import dev.vitreo.launcher.core.searchKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.Collator
@@ -24,7 +25,22 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 
 data class AppRecord(val id: String, val label: String, val packageName: String, val icon: Bitmap?,
-    val category: Int = -1, val monochromeIcon: Bitmap? = null, val iconRevision: Long = 0)
+    val category: Int = -1, val monochromeIcon: Bitmap? = null, val iconRevision: Long = 0) {
+    // Normalize once during catalog loading rather than on every search keystroke.
+    internal val labelKey = searchKey(label)
+    internal val packageKey = searchKey(packageName)
+}
+
+/** Keep a stable order while a query narrows and expands. */
+internal class AppSearchIndex(records: List<AppRecord>) {
+    private val sorted = records.sortedBy { it.labelKey }
+
+    fun results(query: String, includePackages: Boolean = true): List<AppRecord> {
+        val key = searchKey(query)
+        if (key.isEmpty()) return sorted
+        return sorted.filter { key in it.labelKey || includePackages && key in it.packageKey }
+    }
+}
 
 /** The adaptive foreground may be an opaque color plate. Only use the optional
  * Android monochrome layer for effects that tint the entire alpha mask. */
@@ -223,7 +239,7 @@ class AppCatalog(private val context: Context) {
             listOf("messaging", "messages", "mms"), listOf("music", "audio", "spotify"))
         val result = mutableListOf<String>()
         intents.forEachIndexed { index, intent ->
-            val preferred = context.packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName
+            val preferred = runCatching { context.packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName }.getOrNull()
             val app = apps.firstOrNull { it.packageName == preferred && it.id !in result }
                 ?: apps.firstOrNull { it.id !in result && hints[index].any(it.packageName::contains) }
             app?.let { result.add(it.id) }

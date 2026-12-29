@@ -26,11 +26,13 @@ class WidgetController(context: Context) {
         private set
     var lastAddedId by mutableIntStateOf(-1)
         private set
+    var providerRevision by mutableIntStateOf(0)
+        private set
     private var pendingPlacement: HomeWidgetPlacement? = null
     init {
-        val owned = host.appWidgetIds.toSet()
+        val owned = runCatching { host.appWidgetIds.toSet() }.getOrNull()
         ids.addAll(preferences.getString("ids", "").orEmpty().split(',').mapNotNull(String::toIntOrNull)
-            .distinct().filter { it in owned && manager.getAppWidgetInfo(it) != null }.take(8))
+            .distinct().filter { it >= 0 && (owned == null || it in owned) }.take(8))
         runCatching {
             val array = JSONArray(preferences.getString("home", "[]").orEmpty().take(8192))
             repeat(minOf(array.length(), 16)) { index ->
@@ -41,13 +43,19 @@ class WidgetController(context: Context) {
                     item.optInt("columns", 2), item.optInt("rows", 2)).sanitized())
             }
         }
-        owned.filter { it !in ids }.forEach(host::deleteAppWidgetId)
+        owned?.filter { it !in ids }?.forEach { runCatching { host.deleteAppWidgetId(it) } }
         save()
     }
-    fun providers(): List<AppWidgetProviderInfo> = manager.installedProviders
+    fun providers(): List<AppWidgetProviderInfo> = labeledProviders().map { it.first }
+
+    fun labeledProviders(): List<Pair<AppWidgetProviderInfo, String>> = manager.installedProviders
         .filter { it.widgetCategory and AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN != 0 &&
             it.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_HIDE_FROM_PICKER == 0 }
-        .sortedBy { it.loadLabel(app.packageManager).lowercase() }
+        .map { info ->
+            val label = runCatching { info.loadLabel(app.packageManager) }.getOrNull()
+            info to (label?.takeIf { it.isNotBlank() } ?: info.provider.packageName)
+        }
+        .sortedBy { it.second.lowercase() }
     fun beginAdd(homePage: Int? = null, columns: Int = 2, rows: Int = 2): Int? {
         if (pendingId >= 0 || ids.size >= 8) return null
         return host.allocateAppWidgetId().also {
@@ -62,13 +70,14 @@ class WidgetController(context: Context) {
         val placement = pendingPlacement
         pendingId = -1
         pendingPlacement = null
-        if (accepted && add(id)) {
-            if (placement != null) placeOnHome(placement)
-            lastAddedId = id
-            return true
+        if (!accepted) {
+            remove(id)
+            return false
         }
-        remove(id)
-        return false
+        if (!add(id)) return false
+        if (placement != null) placeOnHome(placement)
+        lastAddedId = id
+        return true
     }
     fun cancelAdd() {
         val id = pendingId
@@ -77,10 +86,15 @@ class WidgetController(context: Context) {
         if (id >= 0) remove(id)
     }
     fun add(id: Int): Boolean {
-        if (id !in ids && manager.getAppWidgetInfo(id) != null && ids.size < 8) ids.add(id)
-        else if (id !in ids) host.deleteAppWidgetId(id)
+        if (id < 0) return false
+        if (id in ids) return true
+        if (ids.size >= 8 || runCatching { manager.getAppWidgetInfo(id) }.getOrNull() == null) {
+            runCatching { host.deleteAppWidgetId(id) }
+            return false
+        }
+        ids.add(id)
         save()
-        return id in ids
+        return true
     }
     fun placeOnHome(placement: HomeWidgetPlacement) {
         if (placement.id !in ids && !isBuiltinWidget(placement.id)) return
@@ -101,11 +115,16 @@ class WidgetController(context: Context) {
     fun remove(id: Int) {
         ids.remove(id)
         homePlacements.removeAll { it.id == id }
-        if (id >= 0) host.deleteAppWidgetId(id)
+        if (id >= 0) runCatching { host.deleteAppWidgetId(id) }
         save()
     }
     fun refresh() {
-        if (ids.removeAll { manager.getAppWidgetInfo(it) == null }) {
+        // The provider can be temporarily unavailable while updating or locked.
+        // Only remove a placement after Android drops the host ID.
+        if (ids.isEmpty()) return
+        val owned = runCatching { host.appWidgetIds.toSet() }.getOrNull() ?: return
+        providerRevision++
+        if (ids.removeAll { it !in owned }) {
             homePlacements.removeAll { it.id !in ids && !isBuiltinWidget(it.id) }; save()
         }
     }

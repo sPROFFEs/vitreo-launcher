@@ -43,8 +43,9 @@ object LockScreenRuntime {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     fun initialize(context: Context) {
-        if (receiver != null || initialization?.isActive == true || unavailableReason(context) != null ||
-            !context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("enabled", false)) return
+        if (receiver != null || initialization?.isActive == true ||
+            !context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("enabled", false) ||
+            unavailableReason(context) != null) return
         val token = cycle
         initialization = scope.launch {
             val options = withContext(Dispatchers.IO) { StateStore(context).load().state.appearance }
@@ -131,13 +132,16 @@ object LockScreenRuntime {
         context.getSystemService(AudioManager::class.java)?.mode == AudioManager.MODE_NORMAL
 
     private fun prepare(context: Context, token: Int, attempt: Int, waking: Boolean = false) {
-        if (cycle != token || !canPresent(context)) { trace { "skip cycle=$token attempt=$attempt unavailable/stale" }; return }
+        if (cycle != token || !active.value) { trace { "skip cycle=$token attempt=$attempt unavailable/stale" }; return }
         val interactive = context.getSystemService(PowerManager::class.java)?.isInteractive != false
         if (interactive && !waking) { trace { "skip cycle=$token attempt=$attempt already interactive" }; return }
         // Never cover an existing custom surface, authentication session or secure camera return.
         if (surface?.get()?.let { !it.isFinishing && !it.isDestroyed } == true) { trace { "skip cycle=$token existing surface" }; return }
         val keyguard = context.getSystemService(KeyguardManager::class.java)
         if (keyguard?.isKeyguardLocked == true && keyguard.isDeviceLocked) {
+            // Check role, foreground user and call state immediately before presenting,
+            // not on every frame while waiting for Android to engage the keyguard.
+            if (!canPresent(context)) return
             trace { "present cycle=$token attempt=$attempt waking=$waking" }
             runCatching { context.startActivity(Intent(context, LockScreenActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_NO_USER_ACTION)) }

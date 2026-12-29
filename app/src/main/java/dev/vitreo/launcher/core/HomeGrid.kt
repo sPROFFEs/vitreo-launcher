@@ -47,64 +47,57 @@ fun planHomeGrid(entries: List<HomeEntry>, widgets: List<HomeWidgetPlacement>, r
     val pages = mutableListOf(Page())
     fun page(index: Int): Page { while (pages.size <= index) pages.add(Page()); return pages[index] }
 
-    if (hasClock) {
-        val saved = widgets.firstOrNull { it.id == ID_BUILTIN_CLOCK }
-        val target = (saved ?: HomeWidgetPlacement(ID_BUILTIN_CLOCK, page = 0, column = 0, row = 0, columns = 2, rows = 2))
-            .sanitized().let { it.copy(rows = minOf(it.rows, rows)) }
-        var index = target.page
-        while (true) {
-            val p = page(index)
-            val preferred = target.row * GRID_COLUMNS + target.column
-            val cells = listOf(preferred) + p.occupied.indices.filter { it != preferred }
-            val slot = cells.firstOrNull { p.fits(it % GRID_COLUMNS, it / GRID_COLUMNS, target.columns, target.rows) }
-            if (slot != null) {
-                val column = slot % GRID_COLUMNS; val row = slot / GRID_COLUMNS
-                p.reserve(column, row, target.columns, target.rows)
-                p.clockPlacement = target.copy(page = index, column = column, row = row)
-                break
-            }
-            index++
-        }
-    }
-
-    if (hasCalendar) {
-        val saved = widgets.firstOrNull { it.id == ID_BUILTIN_CALENDAR }
-        val defaultCol = if (hasClock && page(0).clockPlacement?.let { it.page == 0 && it.row == 0 && it.column == 0 } != false) 2 else 0
-        val target = (saved ?: HomeWidgetPlacement(ID_BUILTIN_CALENDAR, page = 0, column = defaultCol, row = 0, columns = 2, rows = 2))
-            .sanitized().let { it.copy(rows = minOf(it.rows, rows)) }
-        var index = target.page
-        while (true) {
-            val p = page(index)
-            val preferred = target.row * GRID_COLUMNS + target.column
-            val cells = listOf(preferred) + p.occupied.indices.filter { it != preferred }
-            val slot = cells.firstOrNull { p.fits(it % GRID_COLUMNS, it / GRID_COLUMNS, target.columns, target.rows) }
-            if (slot != null) {
-                val column = slot % GRID_COLUMNS; val row = slot / GRID_COLUMNS
-                p.reserve(column, row, target.columns, target.rows)
-                p.calendarPlacement = target.copy(page = index, column = column, row = row)
-                break
-            }
-            index++
-        }
-    }
-
-    widgets.distinctBy { it.id }.filter { it.id >= 0 }.forEach { raw ->
-        val widget = raw.sanitized().let { it.copy(rows = minOf(it.rows, rows)) }
+    fun place(raw: HomeWidgetPlacement) {
+        val widget = raw.sanitized()
+        val height = minOf(widget.rows, rows)
+        val maxColumn = GRID_COLUMNS - widget.columns
+        val maxRow = rows - height
+        val x = widget.column.coerceAtMost(maxColumn)
+        val y = widget.row.coerceAtMost(maxRow)
         var index = widget.page
         while (true) {
             val p = page(index)
-            val preferred = widget.row * GRID_COLUMNS + widget.column
-            val cells = listOf(preferred) + p.occupied.indices.filter { it != preferred }
-            val slot = cells.firstOrNull { p.fits(it % GRID_COLUMNS, it / GRID_COLUMNS, widget.columns, widget.rows) }
-            if (slot != null) {
-                val column = slot % GRID_COLUMNS; val row = slot / GRID_COLUMNS
-                p.reserve(column, row, widget.columns, widget.rows)
-                p.widgets.add(widget.copy(page = index, column = column, row = row))
-                break
+            var nearest = Int.MAX_VALUE
+            var column = -1
+            var row = -1
+            // Keep the drop location whenever possible, otherwise minimize travel.
+            // Row-major iteration is the tie breaker for equally close free cells.
+            if (p.fits(x, y, widget.columns, height)) {
+                column = x
+                row = y
+            } else {
+                for (cy in 0..maxRow) for (cx in 0..maxColumn) {
+                    val distance = (cx - x) * (cx - x) + (cy - y) * (cy - y)
+                    if (distance < nearest && p.fits(cx, cy, widget.columns, height)) {
+                        nearest = distance
+                        column = cx
+                        row = cy
+                    }
+                }
+            }
+            if (column >= 0) {
+                p.reserve(column, row, widget.columns, height)
+                val placed = widget.copy(page = index, column = column, row = row, rows = height)
+                when (widget.id) {
+                    ID_BUILTIN_CLOCK -> p.clockPlacement = placed
+                    ID_BUILTIN_CALENDAR -> p.calendarPlacement = placed
+                    else -> p.widgets.add(placed)
+                }
+                return
             }
             index++
         }
     }
+
+    if (hasClock) place(widgets.firstOrNull { it.id == ID_BUILTIN_CLOCK } ?: HomeWidgetPlacement(ID_BUILTIN_CLOCK))
+    if (hasCalendar) {
+        val clock = pages.first().clockPlacement
+        val defaultColumn = if (clock?.row == 0 && clock.column == 0) 2 else 0
+        place(widgets.firstOrNull { it.id == ID_BUILTIN_CALENDAR } ?:
+            HomeWidgetPlacement(ID_BUILTIN_CALENDAR, column = defaultColumn))
+    }
+    val seen = mutableSetOf<Int>()
+    for (widget in widgets) if (widget.id >= 0 && seen.add(widget.id)) place(widget)
     var appPage = 0
     entries.forEach { entry ->
         while (true) {

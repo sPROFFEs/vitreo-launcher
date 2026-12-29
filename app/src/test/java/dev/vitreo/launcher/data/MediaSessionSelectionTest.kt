@@ -31,4 +31,18 @@ class MediaSessionSelectionTest {
         assertNull(select())
         assertNull(select(Player("Missing state", null), Player("Failed", PlaybackState.STATE_ERROR)))
     }
+
+    @Test fun disconnectedSessionDoesNotHidePlayerOrRequireRepeatedQueries() {
+        val queried = mutableListOf<Int>()
+        val selected = selectMediaSession(listOf(1, 2, 3, 4)) {
+            queried.add(it)
+            when (it) {
+                1 -> throw IllegalStateException("Disconnected")
+                2 -> PlaybackState.STATE_PAUSED
+                else -> PlaybackState.STATE_PLAYING
+            }
+        }
+        assertEquals(3, selected)
+        assertEquals(listOf(1, 2, 3), queried)
+    }
 }

@@ -318,7 +318,9 @@ fun NativeWidget(controller: WidgetController, id: Int, onEdit: () -> Unit) {
 @Composable
 internal fun WidgetCaption(controller: WidgetController, id: Int, onEdit: () -> Unit) {
     val context = LocalContext.current
-    val label = controller.manager.getAppWidgetInfo(id)?.loadLabel(context.packageManager).orEmpty()
+    val label = remember(controller, id, context, controller.providerRevision) {
+        runCatching { controller.manager.getAppWidgetInfo(id)?.loadLabel(context.packageManager) }.getOrNull().orEmpty()
+    }
     Row(Modifier.fillMaxWidth().height(30.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Spacer(Modifier.weight(1f))
         IconButton(onClick = onEdit, modifier = Modifier.size(30.dp).testTag("edit_widget:$id")) {
@@ -333,7 +335,15 @@ internal fun WidgetCaption(controller: WidgetController, id: Int, onEdit: () -> 
 internal fun NativeWidgetContent(controller: WidgetController, id: Int, modifier: Modifier = Modifier, fitToBounds: Boolean = false) {
     val context = LocalContext.current
     val density = LocalDensity.current
-    val provider = controller.manager.getAppWidgetInfo(id) ?: return
+    val provider = remember(controller, id, controller.providerRevision) {
+        runCatching { controller.manager.getAppWidgetInfo(id) }.getOrNull()
+    }
+    if (provider == null) {
+        Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Text("Widget unavailable", color = LocalGlassContentColor.current, fontSize = 12.sp)
+        }
+        return
+    }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val width = maxWidth.value.coerceAtLeast(1f)
         val providerPadding = remember(context, provider.provider, density.density) {
@@ -368,10 +378,14 @@ internal fun NativeWidgetContent(controller: WidgetController, id: Int, modifier
             // send another provider resize broadcast every second.
             val dimensions = renderWidth to renderHeight
             if (view.tag != dimensions) {
-                view.tag = dimensions
-                view.updateAppWidgetSize(Bundle().apply {
-                    putInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY, AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN)
-                }, listOf(android.util.SizeF(renderWidth.toFloat(), renderHeight.toFloat())))
+                try {
+                    view.updateAppWidgetSize(Bundle().apply {
+                        putInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY, AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN)
+                    }, listOf(android.util.SizeF(renderWidth.toFloat(), renderHeight.toFloat())))
+                    view.tag = dimensions
+                } catch (_: RuntimeException) {
+                    // Android may be updating the provider. Retry on the next host update.
+                }
             }
         }, onRelease = { it.removeAllViews() })
     }
@@ -401,10 +415,13 @@ fun WidgetGallery(controller: WidgetController, showHomeWidgets: Boolean, onTogg
     initialHomePage: Int? = 0, appearance: dev.vitreo.launcher.core.Appearance? = null,
     onAppearance: ((dev.vitreo.launcher.core.Appearance) -> Unit)? = null, onEditBuiltin: ((String) -> Unit)? = null) {
     val context = LocalContext.current
-    val providers by produceState<List<Pair<AppWidgetProviderInfo, String>>?>(null, controller) {
-        value = withContext(Dispatchers.IO) { controller.providers().map { it to it.loadLabel(context.packageManager) } }
-    }
     val configuration = LocalConfiguration.current
+    var reload by remember { mutableIntStateOf(0) }
+    val providerResult by produceState<Result<List<Pair<AppWidgetProviderInfo, String>>>?>(null, controller, configuration, reload) {
+        value = null
+        value = withContext(Dispatchers.IO) { runCatching { controller.labeledProviders() } }
+    }
+    val providers = providerResult?.getOrNull()
     val previewCache = remember(configuration, providers) { WidgetPreviewCache() }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -420,8 +437,12 @@ fun WidgetGallery(controller: WidgetController, showHomeWidgets: Boolean, onTogg
     }
     fun configure(id: Int) {
         if (id != controller.pendingId || id < 0) return
-        val info = controller.manager.getAppWidgetInfo(id)
-        if (info == null) { finish(id, false); return }
+        val info = runCatching { controller.manager.getAppWidgetInfo(id) }.getOrNull()
+        if (info == null) {
+            finish(id, false)
+            onError("This widget is no longer available.")
+            return
+        }
         val optional = info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL != 0 &&
             info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE != 0
         if (info.configure != null && !optional) onConfigure(controller.host, id) { finish(id, it) }
@@ -429,7 +450,8 @@ fun WidgetGallery(controller: WidgetController, showHomeWidgets: Boolean, onTogg
     }
     val bind = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val id = controller.pendingId
-        if (result.resultCode == Activity.RESULT_OK) configure(id) else finish(id, false)
+        val returned = result.data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id) ?: id
+        if (result.resultCode == Activity.RESULT_OK && returned == id) configure(id) else finish(id, false)
     }
     DisposableEffect(controller) { onDispose { controller.cancelAdd() } }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
@@ -477,6 +499,12 @@ fun WidgetGallery(controller: WidgetController, showHomeWidgets: Boolean, onTogg
                 }
                 if (controller.ids.size >= 8) Text("You have 8 widgets. Remove one to add another.", fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp))
+            }
+            if (providerResult == null) item {
+                LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 12.dp))
+            }
+            if (providerResult?.isFailure == true) item {
+                IosGroup { IosRow("Could not load widgets", "Retry") { reload++ } }
             }
             items(filtered, key = { it.first.provider.flattenToString() }) { (info, label) ->
                 IosGroup {

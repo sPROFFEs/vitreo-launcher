@@ -39,6 +39,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val iconPacks: List<IconPackInfo> = emptyList(),
         val iconRevision: Int = 0,
     )
+    private data class CatalogSnapshot(
+        val apps: List<AppRecord>,
+        val replacements: Map<String, String>,
+        val removed: Set<String>,
+        val preferred: List<String>,
+    )
     private val app = application
     private val recentPreferences = app.getSharedPreferences("recent-launches", Context.MODE_PRIVATE)
     private val store = StateStore(app)
@@ -172,12 +178,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 val explicitRemovals = removedPackages.toSet()
                 val unavailable = unavailablePackages.toSet()
                 val known = _ui.value.layout.knownApps
-                val (apps, replacements, removed) = withContext(Dispatchers.IO) {
+                val firstLayout = !_ui.value.layout.initialized
+                val (apps, replacements, removed, preferred) = withContext(Dispatchers.IO) {
                     val owner = currentCoroutineContext()
                     val records = catalog.load { owner.ensureActive() }
                     val removed = explicitRemovals + catalog.confirmedRemovedPackages(known, records, unavailable)
                     val remaining = records.filterNot { it.packageName in removed }
-                    Triple(remaining, catalog.aliasReplacements(known, remaining), removed)
+                    val ordered = if (firstLayout) catalog.preferredDock(remaining) else emptyList()
+                    CatalogSnapshot(remaining, catalog.aliasReplacements(known, remaining), removed, ordered)
                 }
                 ensureActive()
                 // An uninstall/reinstall or alias change may arrive while the
@@ -186,8 +194,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     refreshPending = true
                     return@launch
                 }
-                val installed = if (_ui.value.layout.initialized) apps.map { it.id }
-                    else catalog.preferredDock(apps) + apps.map { it.id }
+                val installed = preferred + apps.map { it.id }
                 val merged = LayoutOps.reconcile(LayoutOps.remapApps(LayoutOps.removePackages(_ui.value.layout, removed), replacements), installed.distinct())
                 val saving = app.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
                 val before = _ui.value
@@ -222,6 +229,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (!_ui.value.ready) return
         val old = _ui.value.layout
         val state = next.sanitized()
+        if (state == old && preparedWallpaper == null) return
         if (old.appearance != state.appearance && dev.vitreo.launcher.lock.LockScreenRuntime.enabled.value)
             dev.vitreo.launcher.lock.LockScreenRuntime.configure(state.appearance)
         _ui.value = _ui.value.copy(layout = state)
@@ -244,8 +252,23 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         appearance(current.copy(iconOverrides = if (value == null) current.iconOverrides - id else current.iconOverrides + (id to value)))
     }
     fun addHome(appId: String) = commit(LayoutOps.addToHome(_ui.value.layout, appId))
-    fun resetLayout() = commit(LayoutOps.reconcile(LauncherState(appearance = _ui.value.layout.appearance),
-        (catalog.preferredDock(_ui.value.apps) + _ui.value.apps.map { it.id }).distinct()))
+    fun resetLayout() {
+        val snapshot = _ui.value
+        if (!snapshot.ready || snapshot.apps.isEmpty()) {
+            message("Wait for your apps to load before resetting Home.")
+            return
+        }
+        viewModelScope.launch {
+            val dock = withContext(Dispatchers.IO) { catalog.preferredDock(snapshot.apps) }
+            val current = _ui.value
+            if (snapshot.apps != current.apps || snapshot.layout.home != current.layout.home || snapshot.layout.dock != current.layout.dock) {
+                message("The layout changed. Try resetting it again.")
+                return@launch
+            }
+            val ids = current.apps.map { it.id }
+            commit(LayoutOps.reconcile(LauncherState(appearance = current.layout.appearance), dock.filter { it in ids } + ids))
+        }
+    }
     fun removeApp(appId: String) = commit(LayoutOps.removeApp(_ui.value.layout, appId))
     fun pinDock(appId: String) {
         if (_ui.value.layout.dock.size >= DOCK_SLOTS && appId !in _ui.value.layout.dock) {
@@ -282,11 +305,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private fun reloadWallpaper() {
         wallpaperJob?.cancel()
+        backgroundJob?.cancel()
+        syncJob?.cancel()
         val appearance = _ui.value.layout.appearance
+        val width = wallpaperWidth
+        val height = wallpaperHeight
         wallpaperJob = viewModelScope.launch {
             try {
                 val frame = withContext(Dispatchers.IO) { wallpaperStore.load(appearance.usePhoto, appearance.palette,
-                    appearance.photoTransform, wallpaperWidth, wallpaperHeight) }
+                    appearance.photoTransform, width, height) }
                 ensureActive(); _wallpaper.value = frame; prepareHomeBackground()
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { message("Could not prepare the wallpaper. Try another image.") }

@@ -14,5 +14,16 @@ internal fun <T> selectMediaSession(sessions: List<T>, playbackState: (T) -> Int
         else -> 0
     }
     // Preserve Android's ordering among equally active players; ignore empty/error sessions.
-    return sessions.maxByOrNull(::priority)?.takeIf { priority(it) > 0 }
+    var best: T? = null
+    var bestPriority = 0
+    for (session in sessions) {
+        // A remote session may disappear between enumeration and the binder call.
+        val score = try { priority(session) } catch (_: RuntimeException) { continue }
+        if (score > bestPriority) {
+            best = session
+            bestPriority = score
+            if (score == 4) break
+        }
+    }
+    return best
 }

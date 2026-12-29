@@ -22,20 +22,34 @@ import kotlin.math.roundToInt
 @Composable
 internal fun LockDepthLayer(foreground: Bitmap, clock: LayoutCoordinates?, root: LayoutCoordinates?,
     restBounds: Rect, scale: () -> Float, opacity: () -> Float, modifier: Modifier = Modifier) {
-    val allowed by produceState(false, foreground, restBounds, root?.size) {
-        value = false
-        val viewport = root?.size ?: return@produceState
-        if (viewport.width <= 0 || viewport.height <= 0 || restBounds.isEmpty) return@produceState
-        value = withContext(Dispatchers.Default) {
-            val width = 128
-            val height = (foreground.height * width.toFloat() / foreground.width).roundToInt().coerceAtLeast(1)
-            val small = Bitmap.createScaledBitmap(foreground, width, height, true)
-            val pixels = IntArray(width * height)
-            small.getPixels(pixels, 0, width, 0, 0, width, height)
-            if (small !== foreground) small.recycle()
-            DepthMaskPolicy.allowsClockOverlap(pixels.map { android.graphics.Color.alpha(it) }.toIntArray(), width, height,
-                restBounds.left * width / viewport.width, restBounds.top * height / viewport.height,
-                restBounds.right * width / viewport.width, restBounds.bottom * height / viewport.height)
+    // Clock resize changes only the sample rectangle, not the underlying mask.
+    val width = 128
+    val height = (foreground.height * width.toFloat() / foreground.width).roundToInt().coerceIn(1, 1024)
+    val mask by key(foreground) {
+        produceState<IntArray?>(null) {
+            value = withContext(Dispatchers.Default) {
+                val small = Bitmap.createScaledBitmap(foreground, width, height, true)
+                val pixels = IntArray(width * height)
+                small.getPixels(pixels, 0, width, 0, 0, width, height)
+                if (small !== foreground) small.recycle()
+                for (i in pixels.indices) pixels[i] = pixels[i].ushr(24)
+                pixels
+            }
+        }
+    }
+    val viewport = root?.takeIf { it.isAttached }?.size
+    val allowed by key(mask) {
+        produceState(false, restBounds, viewport) {
+            val pixels = mask ?: return@produceState
+            if (viewport == null || viewport.width <= 0 || viewport.height <= 0 || restBounds.isEmpty) {
+                value = false
+                return@produceState
+            }
+            value = withContext(Dispatchers.Default) {
+                DepthMaskPolicy.allowsClockOverlap(pixels, width, height,
+                    restBounds.left * width / viewport.width, restBounds.top * height / viewport.height,
+                    restBounds.right * width / viewport.width, restBounds.bottom * height / viewport.height)
+            }
         }
     }
     val reveal by animateFloatAsState(if (allowed) 1f else 0f,

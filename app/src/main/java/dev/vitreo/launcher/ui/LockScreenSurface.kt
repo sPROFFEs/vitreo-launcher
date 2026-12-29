@@ -57,6 +57,8 @@ import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.math.roundToInt
 
+private data class LockBackdrop(val frame: WallpaperFrame, val bitmap: android.graphics.Bitmap)
+
 /** Also used by the editor: one layout, the same type sizing, materials and privacy in both modes. */
 @Composable
 fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message: String?,
@@ -102,46 +104,73 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
     LaunchedEffect(active) {
         while (active) { now = System.currentTimeMillis(); delay(60_000L - now % 60_000L) }
     }
-    val frame by produceState<WallpaperFrame?>(null, appearance.usePhoto, appearance.palette, appearance.photoTransform) {
-        value = withContext(Dispatchers.IO) { WallpaperStore(context).load(appearance.usePhoto, appearance.palette, appearance.photoTransform) }
-    }
     val haptic = LocalHapticFeedback.current
     val metrics = LocalDensity.current
     var viewport by remember { mutableStateOf(Viewport()) }
     val ambient = cyberAmbientPhase(appearance, active)
-    val background by produceState<android.graphics.Bitmap?>(null, frame, appearance.wallpaperDim, cyber, options.immersive, viewport.width, viewport.height) {
-        val current = frame
-        if (value != null) delay(100) // Coalesce editor dim changes; keep the previous frame visible.
-        if (current != null && viewport.width > 1 && viewport.height > 1)
-            value = withContext(Dispatchers.Default) { HomeBackground.render(current, appearance, viewport.width.toInt(), viewport.height.toInt(), metrics.density) }
-    }
-    val depthMask by produceState<android.graphics.Bitmap?>(null, options.depthEffect, frame) {
-        value = null
-        val source = frame?.sharp
-        if (options.depthEffect && source != null)
-            value = withTimeoutOrNull(5_000) { DepthWallpaper.mask(context, source) }
-    }
-    val foreground by produceState<android.graphics.Bitmap?>(null, depthMask, background) {
-        value = null
-        val mask = depthMask; val source = frame?.sharp; val backdrop = background
-        if (options.depthEffect && mask != null && source != null && backdrop != null)
-            value = withContext(Dispatchers.Default) {
-                try { DepthWallpaper.foreground(mask, source, backdrop) }
-                catch (_: RuntimeException) { null }
-                catch (_: OutOfMemoryError) { null }
+    val store = remember(context) { WallpaperStore(context.applicationContext) }
+    // Publish the glass source and rendered wallpaper together. During an editor
+    // change the previous pair stays visible, including its matching depth mask.
+    val backdrop by produceState<LockBackdrop?>(null, store, viewport, metrics.density,
+        appearance.usePhoto, appearance.palette, appearance.photoTransform, appearance.wallpaperDim, cyber) {
+        val width = viewport.width.toInt()
+        val height = viewport.height.toInt()
+        if (width <= 1 || height <= 1) return@produceState
+        if (value != null) delay(100)
+        value = try {
+            withContext(Dispatchers.IO) {
+                val source = store.load(appearance.usePhoto, appearance.palette, appearance.photoTransform, width, height)
+                ensureActive()
+                LockBackdrop(source, HomeBackground.render(source, appearance, width, height, metrics.density))
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null // The solid background must still leave the clock and unlock gesture usable.
+        } catch (_: OutOfMemoryError) {
+            null
+        }
+    }
+    val frame = backdrop?.frame
+    val background = backdrop?.bitmap
+    val wallpaperAlpha = animateFloatAsState(if (background == null) 0f else 1f,
+        tween(if (appearance.reducedEffects) 0 else 150), label = "lockWallpaper")
+    val depthMask by key(options.depthEffect, frame) {
+        produceState<android.graphics.Bitmap?>(null) {
+            val source = frame?.sharp
+            if (options.depthEffect && source != null)
+                value = withTimeoutOrNull(5_000) { DepthWallpaper.mask(context, source) }
+        }
+    }
+    val foreground by key(depthMask, background) {
+        produceState<android.graphics.Bitmap?>(null) {
+            val mask = depthMask; val source = frame?.sharp; val rendered = background
+            if (mask != null && source != null && rendered != null)
+                value = withContext(Dispatchers.Default) {
+                    try { DepthWallpaper.foreground(mask, source, rendered) }
+                    catch (_: RuntimeException) { null }
+                    catch (_: OutOfMemoryError) { null }
+                }
+        }
     }
     var depthRoot by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var depthClock by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var clockRestBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     val arrival = remember { Animatable(0f) }
-    LaunchedEffect(interactive, resumed, background != null, home.reducedEffects, saving) {
-        if (!interactive || background == null) arrival.snapTo(0f)
+    LaunchedEffect(interactive, resumed, home.reducedEffects, saving) {
+        if (!interactive) arrival.snapTo(0f)
         else if (!resumed || appearance.reducedEffects) arrival.snapTo(1f)
         else arrival.animateTo(1f, spring(dampingRatio = 1f, stiffness = 300f))
     }
     val drag = remember { mutableFloatStateOf(0f) }
     var dragSettle by remember { mutableStateOf<Job?>(null) }
+    LaunchedEffect(active, busy) {
+        // A screen-off or credential handoff can interrupt a drag without an up event.
+        if (!active || busy) {
+            dragSettle?.cancel()
+            drag.floatValue = 0f
+        }
+    }
     val glassShaderReady = rememberGlassShaderReadiness { active && !busy && arrival.value >= .999f && drag.floatValue <= .001f }
     val scope = rememberCoroutineScope()
     // A dismissal request can open Android's credential entry directly. When the
@@ -209,7 +238,7 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
             }.testTag("lock_screen")) {
                 background?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize().graphicsLayer {
                     scaleX = 1f + drag.floatValue / 4000f + (1f - arrival.value) * .025f; scaleY = scaleX
-                    alpha = arrival.value
+                    alpha = arrival.value * wallpaperAlpha.value
                 }.testTag("lock_wallpaper"), contentScale = ContentScale.Crop) }
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .40f), Color.Transparent, Color.Black.copy(alpha = .42f)))))
                 if (cyber && options.immersive && active && !appearance.reducedEffects) CyberAmbient()

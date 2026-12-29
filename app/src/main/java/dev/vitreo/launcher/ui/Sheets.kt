@@ -42,7 +42,7 @@ fun SheetAction(text: String, enabled: Boolean = true, onClick: () -> Unit) = Io
 @Composable
 fun FolderSheet(folder: HomeEntry.Folder, apps: Map<String, AppRecord>, onClose: () -> Unit,
     onLaunch: (String, androidx.compose.ui.geometry.Rect?) -> Unit, onActions: (String, androidx.compose.ui.geometry.Rect?) -> Unit, onRename: (String) -> Unit, iconSize: Float = LocalGlass.current.appearance.iconSize) {
-    val available = minOf(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.toFloat(), 430f) - 80f
+    val available = minOf(libraryWidthDp(), 430f) - 80f
     val columns = appGridColumns(available, iconSize)
     val pageSize = columns * 3
     val count = pageCount(folder.apps.size, pageSize)

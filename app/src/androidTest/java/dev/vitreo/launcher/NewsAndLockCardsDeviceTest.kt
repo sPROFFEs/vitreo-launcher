@@ -33,6 +33,27 @@ class NewsAndLockCardsDeviceTest {
         compose.waitUntil(10000) { calls.get()==1 }; compose.onNodeWithText("Saved story").assertIsDisplayed()
         compose.onNodeWithTag("news_retry").performClick(); compose.waitUntil(10000) { calls.get()==2 }
     }
+    @Test fun switchingTopicCancelsManualRefreshWithoutForcingANewDownload() {
+        val requests = mutableListOf<Pair<String, Boolean>>()
+        var topic by mutableStateOf("top")
+        val source = object : NewsSource {
+            override suspend fun load(settings: NewsSettings, force: Boolean): NewsFeed {
+                requests += settings.topic to force
+                if (force) kotlinx.coroutines.awaitCancellation()
+                return NewsFeed(listOf(NewsArticle(settings.topic + " headline", "Source", "https://example.com/1", 0)))
+            }
+        }
+        compose.setContent { VitreoTheme { NewsPage(NewsSettings(true, topic = topic), true, {}, {}, source) } }
+        compose.onNodeWithText("top headline").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Refresh news").performClick()
+        compose.runOnIdle {
+            assertEquals("top" to true, requests.last())
+            topic = "sports"
+        }
+        compose.onNodeWithText("sports headline").assertIsDisplayed()
+        compose.onNodeWithText("top headline").assertDoesNotExist()
+        compose.runOnIdle { assertEquals("sports" to false, requests.last()) }
+    }
     @Test fun switchingTodayModePreservesWidgetLayout() {
         var a by mutableStateOf(Appearance(todaySections=DEFAULT_TODAY_SECTIONS.reversed(),hiddenTodaySections=setOf("suggestions")))
         val original=a

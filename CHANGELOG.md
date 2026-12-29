@@ -1,5 +1,25 @@
 # Cambios
 
+## 0.11.5
+
+- Home recupera la escala de los iconos si se interrumpe la apertura de una
+  app. Al pasar de página se evitan cálculos de la animación de desbloqueo.
+- Al mover widgets se conserva el punto de agarre. Si el espacio está ocupado,
+  Vitreo busca el hueco libre más cercano. Los widgets conservan su posición
+  durante una actualización de su app mientras Android mantenga su identificador.
+- El reloj de bloqueo aparece sin esperar a que se cargue el fondo. Las fotos
+  respetan la proporción de la pantalla y el efecto de profundidad reutiliza
+  el recorte mientras la imagen no cambie.
+- La búsqueda reutiliza el catálogo ordenado al escribir. La biblioteca y las
+  carpetas ajustan sus columnas al ancho disponible de la ventana.
+- La isla muestra el aviso más reciente cuando llegan varios a la vez. El
+  reproductor procesa las carátulas en segundo plano y descarta sesiones
+  desconectadas.
+- El teclado comprueba la selección antes de insertar un punto con doble
+  espacio y evita duplicar texto si la app rechaza una corrección.
+- Se corrigen conflictos al cambiar de sección en Noticias y al detener y
+  reiniciar una comprobación de actualizaciones.
+
 ## 0.11.4
 
 - En Settings → Keyboard → Offline typing puedes activar por separado la

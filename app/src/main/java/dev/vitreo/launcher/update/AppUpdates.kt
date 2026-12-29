@@ -16,6 +16,7 @@ import dev.vitreo.launcher.net.HttpsClient
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -32,7 +33,7 @@ object AppUpdates {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
     private var foregroundJob: Job? = null
-    private var activeCheckJob: Job? = null
+    @Volatile private var activeCheckJob: Job? = null
     private val mutable = MutableStateFlow(UpdateState())
     val state = mutable.asStateFlow()
     private val prefs get() = app.getSharedPreferences("software-updates",Context.MODE_PRIVATE)
@@ -120,7 +121,9 @@ object AppUpdates {
                 require(directory.usableSpace > found.size*2) { "Free some storage space before updating." }
                 publish("Downloading Vitreo ${found.version}…",progress=0)
                 try {
-                    HttpsClient.download(found.url,partial,found.size) { publish(progress=it) }
+                    HttpsClient.download(found.url,partial,found.size) { progress ->
+                        mutable.update { it.copy(progress = progress) }
+                    }
                     ApkVerifier.verify(app,partial,found)
                     apk.delete(); check(partial.renameTo(apk)) { "Could not save the update." }
                 } finally { partial.delete() }
@@ -180,8 +183,8 @@ object AppUpdates {
     }
     fun confirm(context: Context) {
         val id = sessionId
-        val info = installer.getSessionInfo(id)
-        if (id < 0 || info?.appPackageName != app.packageName || info.installerPackageName != app.packageName) {
+        val info = if (id >= 0) installer.getSessionInfo(id) else null
+        if (info?.appPackageName != app.packageName || info.installerPackageName != app.packageName) {
             prefs.edit { remove("session"); remove("consent") }; dismissNotice(); publish("Check for updates again."); return
         }
         runCatching { context.startActivity(Intent.parseUri(pending() ?: return,Intent.URI_INTENT_SCHEME)) }

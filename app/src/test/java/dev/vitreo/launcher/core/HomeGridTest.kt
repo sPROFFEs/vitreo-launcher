@@ -9,14 +9,8 @@ class HomeGridTest {
         assertEquals(apps, pages.flatMap { it.apps }.map { it.entry })
         pages.forEachIndexed { pageIndex, page ->
             val occupied = mutableSetOf<Pair<Int, Int>>()
-            if (page.builtins) {
-                if (page.builtinClock && page.builtinCalendar) {
-                    repeat(2) { row -> repeat(4) { occupied.add(it to row) } }
-                } else if (page.builtinClock || page.builtinCalendar) {
-                    repeat(2) { row -> repeat(2) { occupied.add(it to row) } }
-                }
-            }
-            page.widgets.forEach { widget ->
+            val builtins = listOfNotNull(page.clockPlacement, page.calendarPlacement)
+            (page.widgets + builtins).forEach { widget ->
                 assertEquals(pageIndex, widget.page)
                 repeat(widget.rows) { y -> repeat(widget.columns) { x ->
                     val cell = widget.column + x to widget.row + y
@@ -142,5 +136,25 @@ class HomeGridTest {
         assertEquals(2, pages[0].clockPlacement?.column)
         assertEquals(16, pages[0].apps.size)
         assertEquals(apps, pages.flatMap { it.apps }.map { it.entry })
+    }
+
+    @Test fun changingRowsClampsWidgetsToTheNearestEdgeInsteadOfWrappingToTheTop() {
+        val widgets = listOf(HomeWidgetPlacement(41, column = 3, row = 5), HomeWidgetPlacement(42, column = 3, row = 5))
+        val grid = planHomeGrid(apps, widgets, 5, false)
+        val first = grid.first().widgets
+        assertEquals(2 to 3, first[0].column to first[0].row)
+        assertEquals(2 to 1, first[1].column to first[1].row)
+        assertSafe(grid, 5)
+    }
+
+    @Test fun repackingKeepsEveryCellUniqueAcrossGridSizes() {
+        val widgets = listOf(HomeWidgetPlacement(ID_BUILTIN_CLOCK, column = 2, row = 4),
+            HomeWidgetPlacement(ID_BUILTIN_CALENDAR, row = 4)) +
+            (1..8).map { HomeWidgetPlacement(it, column = it % 4, row = 5, columns = it, rows = it % 5) }
+        for (rows in 1..6) {
+            val grid = planHomeGrid(apps, widgets, rows, true)
+            assertSafe(grid, rows)
+            assertEquals((1..8).toList(), grid.flatMap { it.widgets }.map { it.id }.sorted())
+        }
     }
 }

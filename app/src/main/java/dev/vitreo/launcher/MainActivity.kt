@@ -125,6 +125,7 @@ class MainActivity : ComponentActivity() {
         if (leftForApp) { leftForApp = false; appReturnSerial++ }
         defaultHome = isDefaultHome()
         if (defaultHome) dev.vitreo.launcher.lock.LockScreenRuntime.initialize(applicationContext)
+        else model.homeUnlock.leaveHome()
         revealAfterUnlock()
         model.homeRole(defaultHome)
         model.refreshIfStale()

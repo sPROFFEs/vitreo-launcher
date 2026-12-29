@@ -26,7 +26,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -35,6 +36,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.vitreo.launcher.core.*
 import dev.vitreo.launcher.data.AppRecord
+import dev.vitreo.launcher.data.AppSearchIndex
+
+/** Match the usable window in split screen and beside landscape cutouts. */
+@Composable
+internal fun libraryWidthDp(): Float {
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val insets = WindowInsets.safeDrawing
+    val width = LocalWindowInfo.current.containerSize.width -
+        insets.getLeft(density, direction) - insets.getRight(density, direction)
+    return (width / density.density).coerceAtLeast(1f)
+}
+
+@Composable
+private fun libraryIconDp(width: Float): Float {
+    val appearance = LocalGlass.current.appearance
+    return remember(appearance, width) { libraryIconSize(appearance, width) }
+}
 
 @Composable
 fun Spotlight(records: List<AppRecord>, apps: Map<String, AppRecord>, suggestions: List<AppRecord>,
@@ -42,11 +61,9 @@ fun Spotlight(records: List<AppRecord>, apps: Map<String, AppRecord>, suggestion
     onClose: () -> Unit, onLaunch: (String, Rect?) -> Unit, onActions: (String, Rect?) -> Unit,
     alphabetical: Boolean = false, active: Boolean = true) {
     val focus = remember { FocusRequester() }
-    val results = remember(query, records, suggestions, alphabetical) {
-        val key = searchKey(query)
-        val source = if (alphabetical) records.sortedBy { searchKey(it.label) } else suggestions.take(8)
-        if (key.isEmpty()) source
-        else records.filter { key in searchKey(it.label) || key in searchKey(it.packageName) }.sortedBy { searchKey(it.label) }
+    val index = remember(records) { AppSearchIndex(records) }
+    val results = remember(query, index, suggestions, alphabetical) {
+        if (!alphabetical && query.isBlank()) suggestions.take(8) else index.results(query)
     }
     Column(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .32f)).safeDrawingPadding()
         .imePadding().padding(horizontal = 18.dp).testTag("library_title")) {
@@ -80,11 +97,12 @@ fun Spotlight(records: List<AppRecord>, apps: Map<String, AppRecord>, suggestion
             Text("No Results", color = Color.White.copy(alpha = .7f), modifier = Modifier.padding(top = 40.dp))
         } else if (alphabetical) AlphabeticalApps(results, apps, onLaunch, onActions)
         else GlassPanel(Modifier.fillMaxWidth().heightIn(max = 470.dp), radius = 27f, material = GlassMaterial.Regular) {
+            val width = libraryWidthDp()
+            val icon = minOf(libraryIconDp(width), ((width - 64) / 4f - 8).coerceAtLeast(1f)).dp
             LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 items(results, key = { it.id }) { app ->
-                    val icon = libraryIconSize(LocalGlass.current.appearance, LocalConfiguration.current.screenWidthDp.toFloat()).dp
-                    LauncherTile(HomeEntry.App(app.id), apps, minOf(icon, ((LocalConfiguration.current.screenWidthDp - 64) / 4f - 8).dp), true, Modifier.height(icon + 40.dp).testTag("search_entry:${app.id}"),
+                    LauncherTile(HomeEntry.App(app.id), apps, icon, true, Modifier.height(icon + 40.dp).testTag("search_entry:${app.id}"),
                         onClick = { onLaunch(app.id, it) }, onActions = { onActions(app.id, it) })
                 }
             }
@@ -99,7 +117,8 @@ fun Spotlight(records: List<AppRecord>, apps: Map<String, AppRecord>, suggestion
 @Composable
 private fun ColumnScope.AlphabeticalApps(records: List<AppRecord>, apps: Map<String, AppRecord>,
     onLaunch: (String, Rect?) -> Unit, onActions: (String, Rect?) -> Unit) {
-    val groups = remember(records) { records.groupBy { searchKey(it.label).firstOrNull()?.uppercaseChar()?.takeIf { it in 'A'..'Z' }?.toString() ?: "#" }.toSortedMap() }
+    val icon = libraryIconDp(libraryWidthDp()).dp
+    val groups = remember(records) { records.groupBy { it.labelKey.firstOrNull()?.uppercaseChar()?.takeIf { it in 'A'..'Z' }?.toString() ?: "#" }.toSortedMap() }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     GlassPanel(Modifier.fillMaxWidth().weight(1f).testTag("alphabetical_apps"), radius = 27f, material = GlassMaterial.Regular) {
@@ -115,7 +134,7 @@ private fun ColumnScope.AlphabeticalApps(records: List<AppRecord>, apps: Map<Str
                         Row(Modifier.fillMaxWidth().heightIn(min = 62.dp).testTag("alphabetical_entry:${app.id}")
                             .combinedClickable(onClick = { onLaunch(app.id, bounds) }, onLongClick = { onActions(app.id, bounds) })
                             .padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            EntryIcon(HomeEntry.App(app.id), apps, libraryIconSize(LocalGlass.current.appearance, LocalConfiguration.current.screenWidthDp.toFloat()).dp, Modifier.onGloballyPositioned { bounds = it.boundsInRoot() })
+                            EntryIcon(HomeEntry.App(app.id), apps, icon, Modifier.onGloballyPositioned { bounds = it.boundsInRoot() })
                             Text(app.label, Modifier.padding(start = 13.dp), fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface)
                         }
                     }
@@ -153,7 +172,9 @@ fun AppLibrary(records: List<AppRecord>, apps: Map<String, AppRecord>, suggestio
                 Text("App Library", color = ink.copy(alpha = .85f), fontSize = 18.sp, modifier = Modifier.padding(start = 9.dp))
             }
         }
-        val categoryColumns = if (LocalConfiguration.current.screenWidthDp < 300) 1 else 2
+        val width = libraryWidthDp()
+        val categoryColumns = if (width < 300f) 1 else 2
+        val desired = libraryIconDp(width)
         LazyVerticalGrid(GridCells.Fixed(categoryColumns), Modifier.weight(1f).fillMaxWidth().padding(top = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             items(groups, key = { it.first }) { (title, group) ->
@@ -163,7 +184,6 @@ fun AppLibrary(records: List<AppRecord>, apps: Map<String, AppRecord>, suggestio
                         .clickable { onCategory(title, group, cardBounds) }, radius = if (cyber) 29f else IosDesign.CardRadius, tint = .18f, interactive = true) {
                         BoxWithConstraints(Modifier.fillMaxSize().padding(10.dp)) {
                             val cell = minOf(maxWidth / 2, maxHeight / 2)
-                            val desired = libraryIconSize(LocalGlass.current.appearance, LocalConfiguration.current.screenWidthDp.toFloat())
                             val base = (cell - 14.dp).coerceIn(24.dp, 56.dp)
                             val icon = (base * (desired / 60f)).coerceIn(24.dp, (cell - 4.dp).coerceAtLeast(24.dp))
                             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
@@ -205,8 +225,8 @@ fun AppLibrary(records: List<AppRecord>, apps: Map<String, AppRecord>, suggestio
 @Composable
 fun CategoryScreen(title: String, records: List<AppRecord>, apps: Map<String, AppRecord>,
     onClose: () -> Unit, onLaunch: (String, Rect?) -> Unit, onActions: (String, Rect?) -> Unit) {
-    val screenWidth = LocalConfiguration.current.screenWidthDp
-    val icon = libraryIconSize(LocalGlass.current.appearance, screenWidth.toFloat())
+    val screenWidth = libraryWidthDp()
+    val icon = libraryIconDp(screenWidth)
     val columns = appGridColumns(screenWidth - 68f, icon, if (screenWidth < 600) 3 else 6)
     val rows = (records.size + columns - 1) / columns
     val panelHeight = rows * (icon + 20f * LocalDensity.current.fontScale + 12f) + (rows - 1).coerceAtLeast(0) * 12f + 40f

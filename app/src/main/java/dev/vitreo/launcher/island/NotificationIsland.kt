@@ -129,13 +129,15 @@ object NotificationIsland {
         }
         if(changed && root!=null) render(status.value.expanded,false)
     }
-    internal fun posted(notice:Notice) {
-        if(!active.value || !connected || !hasPermission(app) || !unlocked() || notice.packageName==app.packageName ||
-            notice.ongoing || notice.mediaNotice || notice.visibility==android.app.Notification.VISIBILITY_SECRET ||
-            notice.channelVisibility==android.app.Notification.VISIBILITY_SECRET) return
-        if(!events.accept(notice.key,notice.title+"\u0000"+notice.text,notice.time,System.currentTimeMillis())) return
-        if((status.value.peerActive || layout.value.reserveAlways) && layout.value.coexistence==1) return
-        current=notice;sample=false;syncRegistration();render(false,true);deadline()
+    internal fun posted(notices: List<Notice>, fresh: Set<String>) {
+        if (!active.value || !connected || editing || !hasPermission(app) || !unlocked()) return
+        val notice = events.latestAlert(notices, fresh, app.packageName, System.currentTimeMillis()) ?: return
+        if ((status.value.peerActive || layout.value.reserveAlways) && layout.value.coexistence == 1) return
+        current = notice
+        sample = false
+        syncRegistration()
+        render(false, true)
+        deadline()
     }
     /** Explicit settings preview; never posts a system notification or requests permission itself. */
     fun preview(context:Context):Boolean {

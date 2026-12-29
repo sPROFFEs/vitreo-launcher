@@ -98,7 +98,7 @@ fun <T : Any> SurfaceHost(target: T?, kind: (T) -> SurfaceKind, origin: Transfor
     LaunchedEffect(Unit) { snapshotFlow { (fingerProgress ?: currentOpening ?: lastOpeningProgress ?: progress.value).coerceIn(0f, 1f) }.collect(progressChanged) }
     if (displayed != null) {
         val style = kind(displayed)
-        val gesture = if (style == SurfaceKind.Page || target == null) Modifier else Modifier.pointerInput(style, cyber) {
+        val gesture = if (style == SurfaceKind.Page || target == null) Modifier else Modifier.pointerInput(style, cyber, reduced) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
                 // Scrolling app grids and text fields keep their gestures. The header is a dismissal handle.
@@ -153,6 +153,10 @@ fun <T : Any> SurfaceHost(target: T?, kind: (T) -> SurfaceKind, origin: Transfor
                         val dismiss = released && dev.vitreo.launcher.core.shouldDismissSurface(delta / density, velocity / density)
                         val normalized = (-velocity / (size.height * .65f)).coerceIn(-8f, 8f)
                         scope.launch {
+                            if (currentTarget == null) {
+                                fingerProgress = null
+                                return@launch
+                            }
                             val value = fingerProgress ?: progress.value
                             progress.snapTo(value)
                             fingerProgress = null
@@ -160,7 +164,8 @@ fun <T : Any> SurfaceHost(target: T?, kind: (T) -> SurfaceKind, origin: Transfor
                                 releaseVelocity = normalized
                                 close()
                             } else if (currentTarget != null) {
-                                progress.animateTo(1f, LauncherMotion.panel(cyber), initialVelocity = normalized)
+                                progress.animateTo(1f, if (reduced) tween(120) else LauncherMotion.panel(cyber),
+                                    initialVelocity = if (reduced) 0f else normalized)
                                 dismissDown = false
                             }
                         }
