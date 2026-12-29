@@ -47,6 +47,25 @@ class NotificationIslandDeviceTest {
     private fun descendants(view:android.view.View):List<android.view.View> = listOf(view) +
         if(view is android.view.ViewGroup) (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
     private fun islandReady()=inspect { islandView()?.let { it.isShown && it.isLaidOut && it.width>0 && it.height>0 }==true }
+    private fun awaitAlertWindow(title: String): android.view.ViewGroup {
+        // A ranking refresh can expose the notification in the inbox before
+        // onNotificationPosted replaces the preview. Cancelling it in that gap
+        // would leave the independent preview visible until its own timeout.
+        var rendered: android.view.ViewGroup? = null
+        await {
+            rendered = inspect {
+                val notice = SystemBridge.state.value.notices.firstOrNull {
+                    it.packageName == "dev.vitreo.fixture.uninstall" && it.title == title
+                } ?: return@inspect null
+                islandView()?.takeIf {
+                    it.isShown && it.isLaidOut && it.contentDescription == "Expand ${notice.app} notification"
+                }
+            }
+            rendered != null
+        }
+        return checkNotNull(rendered)
+    }
+
     private fun tapView(select:(android.view.ViewGroup)->android.view.View?) {
         await { inspect { islandView()?.let(select)?.let {
             val visible=android.graphics.Rect()
@@ -152,8 +171,7 @@ class NotificationIslandDeviceTest {
             assertTrue(kotlin.math.abs(view.pivotX-view.width/2f)>10)
         }
         post("Centre-close")
-        await { SystemBridge.state.value.notices.any { it.title=="Centre-close" } }
-        val exiting=inspect { checkNotNull(islandView()) }
+        val exiting = awaitAlertWindow("Centre-close")
         // A synchronous broadcast can return after the entire 180ms exit.
         // Observe frames before cancellation and replace the window on the UI thread.
         val sampled = java.util.concurrent.atomic.AtomicReference<Result<Unit>?>()
@@ -209,8 +227,7 @@ class NotificationIslandDeviceTest {
             await { islandReady() }
             inspect { val view=checkNotNull(islandView());assertEquals(1f,view.scaleX,0f);assertEquals(1f,view.alpha,0f) }
             post("Reduced-motion")
-            await { SystemBridge.state.value.notices.any { it.title=="Reduced-motion" } }
-            val old=inspect { checkNotNull(islandView()) }
+            val old = awaitAlertWindow("Reduced-motion")
             shell("am broadcast -n dev.vitreo.fixture.uninstall/.OverlayReceiver --es operation notice --ez cancel true")
             await { !NotificationIsland.status.value.visible }
             assertFalse(inspect { old.isAttachedToWindow })
