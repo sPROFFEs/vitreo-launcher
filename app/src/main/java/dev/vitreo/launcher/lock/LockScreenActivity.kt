@@ -49,12 +49,14 @@ class LockScreenActivity : ComponentActivity() {
             val notice = dev.vitreo.launcher.data.SystemBridge.state.value.notices.firstOrNull { it.key == key }
             dev.vitreo.launcher.data.launchNotification(this, notice?.intent)
         }
-        cancelAuthentication()
+        cancelAuthentication(closing = true)
         finishAndRemoveTask()
     }
-    private fun cancelAuthentication() {
+    private fun cancelAuthentication(closing: Boolean = false) {
         authenticationGeneration++
-        authenticating = false; busy = false; authenticationLostFocus = false
+        authenticating = false
+        if (!closing) busy = false
+        authenticationLostFocus = false
         idleHandler.removeCallbacks(authenticationTimeout)
         pendingNotice = null
     }

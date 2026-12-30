@@ -61,8 +61,11 @@ globe or the system keyboard picker. No companion app is needed.
 
 Search **Languages** for a language or layout. Select several to cycle with
 the globe, or clear the selection to follow Android (English fallback).
-Hold the globe for the system picker. The 100 profiles include regional and
-alternate layouts. Chinese uses Zhengma codes and a candidate strip. Japanese
+Hold the globe for the system picker. There are 294 profiles, including
+regional and alternate layouts. Hold letters for accents and additional
+characters on compact layouts. The **Offline dictionary** label marks profiles
+with a bundled frequency list. Other alphabetic profiles can still suggest
+your own words and words already in the field. Chinese uses Zhengma codes and a candidate strip. Japanese
 uses kana without kanji conversion. Korean and Vietnamese include basic
 Hangul and Telex composition. Choose Home, Light, Dark or Cyber.
 Adjust the number row, spacing, height, haptics, capitalization, double-space
@@ -77,18 +80,27 @@ supported by your device are shown. If the smiley is hidden, set the utility
 key to Emoji in Keyboard settings.
 
 Open **Settings → Keyboard → Offline typing**. **Offline word suggestions**
-controls the suggestion bar and automatic edits. English and Spanish include
-common words and phrases. Turn off **Next word suggestions** to see only
-completions while typing. The keyboard can use up to 192 preceding characters
+controls both the suggestion bar and automatic edits. Tap a suggestion to
+complete a word or fix a typo. The 54 built-in frequency lists work offline.
+Next-word phrases are available in Arabic, Dutch, English, French, German,
+Italian, Polish, Portuguese, Russian, Spanish and Turkish. Turn off **Next word
+suggestions** to see suggestions only while typing a word.
+
+While Vitreo is active, it asks Android to suppress system spell-check
+underlines, even with suggestions off. Apps with their own spell checker
+can still mark text. Chinese composition candidates remain available.
+
+The keyboard can use up to 192 preceding characters
 from the current field in memory. Private fields and fields that disable
 suggestions skip prediction.
 
-- **Auto-correct on Space** fixes common typos and swapped letters.
+- **Auto-correct on Space** fixes common typos, swapped letters and accidental
+  double letters when there is a single match.
 - **Complete on Space** finishes a unique dictionary match after 3–8 letters
   (default 5). Both automatic edits are off by default. Press Backspace
   immediately to restore your original word, then Space to keep it.
 - **Personal dictionary** accepts up to 500 words, one per line, with up to
-  40 letters each. Edit or remove lines and tap Save. Saved words take priority
+  40 characters each, including accents and apostrophes. Edit or remove lines and tap Save. Saved words take priority
   in completions and are exempt from correction. The dictionary is shared
   across supported layouts on this device and survives a typing settings reset.
 

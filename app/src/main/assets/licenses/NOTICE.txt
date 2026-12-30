@@ -789,3 +789,15 @@ Emoji sequences — © 2025 Unicode, Inc.
 https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt
 Grouped by category and skin tone. Unicode License v3 is included in
 assets/licenses/Unicode-3.0.txt. Glyphs are rendered by Android.
+
+Supplemental keyboard alphabets — © 2001–2026 Unicode, Inc.
+https://github.com/unicode-org/cldr-json
+CLDR 49.1.0 character data adapted into compact layouts and accent popups.
+Unicode License v3 is included in assets/licenses/Unicode-3.0.txt.
+
+Keyboard word lists — Hermit Dave, FrequencyWords, OpenSubtitles 2018 via OPUS
+https://github.com/hermitdave/FrequencyWords/tree/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018
+Filtered, normalized and truncated by Vitreo. Counts removed, frequency order retained.
+Word list data in assets/keyboard/words/ is licensed under CC BY-SA 4.0.
+https://creativecommons.org/licenses/by-sa/4.0/
+See assets/licenses/CC-BY-SA-4.0.txt.

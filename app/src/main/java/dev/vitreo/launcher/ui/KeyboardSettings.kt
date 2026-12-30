@@ -13,6 +13,8 @@ import dev.vitreo.launcher.keyboard.KeyboardSizing
 import androidx.compose.material3.*
 import androidx.compose.foundation.text.KeyboardOptions as FieldOptions
 import dev.vitreo.launcher.keyboard.personalWords
+import dev.vitreo.launcher.keyboard.isDictionaryWord
+import dev.vitreo.launcher.keyboard.lookupKey
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
@@ -139,7 +141,7 @@ internal fun KeyboardSettings() {
         }
         PersonalDictionary()
     }
-    SettingsFootnote("Space corrects common typos or finishes a unique match when enabled. Press Backspace immediately to undo. Saved words stay on this device.")
+    SettingsFootnote("Tap a suggestion to replace or finish a word. Space edits are optional. Press Backspace immediately to undo. Turning off offline suggestions also stops automatic edits. Vitreo suppresses Android’s spell-check underlines while active. Some apps check spelling themselves.")
     IosSectionLabel("Space bar label")
     IosGroup {
         IosSegmented(listOf("Language", "Space", "Blank"), config.spaceLabel, Modifier.padding(12.dp)) { save(config.copy(spaceLabel = it)) }
@@ -175,7 +177,8 @@ internal fun KeyboardSettings() {
 @Composable
 private fun KeyboardLanguages() {
     val context = LocalContext.current
-    val catalog = remember { KeyboardCatalog(context).profiles }
+    val keyboard = remember(context) { KeyboardCatalog(context) }
+    val catalog = keyboard.profiles
     var selected by remember { mutableStateOf(context.selectedProfiles()) }
     var open by remember { mutableStateOf(false) }
     val titles = catalog.filter { it.id in selected }.joinToString(", ") { it.name }
@@ -183,11 +186,16 @@ private fun KeyboardLanguages() {
     if (!open) return
     var query by remember { mutableStateOf("") }
     var pending by remember { mutableStateOf(selected) }
-    val results = remember(query) {
-        catalog.filter {
-            val english = it.locale.getDisplayName(java.util.Locale.ENGLISH)
-            "${it.name} $english ${it.title} ${it.tag}".contains(query.trim(), ignoreCase = true)
-        }.sortedBy { it.locale.getDisplayName(java.util.Locale.ENGLISH) }
+    val local = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val searchable = remember(catalog, local) {
+        catalog.sortedBy { it.locale.getDisplayName(java.util.Locale.ENGLISH) }.associateWith {
+            listOf(it.name, it.locale.getDisplayName(java.util.Locale.ENGLISH), it.locale.getDisplayName(local),
+                it.title, it.tag).joinToString(" ") { label -> lookupKey(label.lowercase()) }
+        }
+    }
+    val results = remember(query, searchable) {
+        val term = lookupKey(query.trim().lowercase())
+        searchable.filterValues { term in it }.keys.toList()
     }
     AlertDialog(
         onDismissRequest = { open = false },
@@ -208,7 +216,8 @@ private fun KeyboardLanguages() {
                             Checkbox(checked, null)
                             Column(Modifier.padding(start = 12.dp)) {
                                 Text(profile.name)
-                                Text(profile.title, style = MaterialTheme.typography.bodySmall)
+                                val detail = if (keyboard.hasDictionary(profile)) " · Offline dictionary" else ""
+                                Text(profile.title + detail, style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
@@ -237,7 +246,7 @@ private fun PersonalDictionary() {
     if (!open) return
     var draft by remember { mutableStateOf(saved) }
     val words = remember(draft) { personalWords(draft) }
-    val invalid = words.size > 500 || words.any { it.length > 40 || !it.all(Char::isLetter) }
+    val invalid = words.size > 500 || words.any { it.length > 40 || !isDictionaryWord(it) }
     AlertDialog(
         onDismissRequest = { open = false },
         title = { Text("Personal dictionary") },
@@ -248,7 +257,7 @@ private fun PersonalDictionary() {
                 keyboardOptions = FieldOptions(autoCorrectEnabled = false),
                 label = { Text("One word per line") }, isError = invalid,
                 supportingText = {
-                    Text(if (invalid) "Use up to 500 words, letters only, 40 characters each."
+                    Text(if (invalid) "Use up to 500 words, up to 40 characters each. Letters, accents and apostrophes are allowed."
                          else "Add or edit words here. Delete a line to remove a word.")
                 }
             )

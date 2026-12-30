@@ -97,7 +97,9 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
         onDispose { context.unregisterReceiver(receiver); lifecycle.removeObserver(observer) }
     }
     val options = home.lockScreen.presentation(home)
-    val appearance = options.appearance(home).copy(reducedEffects = home.reducedEffects || saving || !interactive || !resumed)
+    // Android pauses this activity while its last frame is still visible under Keyguard.
+    // Stop background work via active, but keep the material until the display turns off.
+    val appearance = options.appearance(home).copy(reducedEffects = home.reducedEffects || saving || !interactive)
     val cyber = appearance.themePreset == 1
     val active = resumed && interactive
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -164,15 +166,26 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
     }
     val drag = remember { mutableFloatStateOf(0f) }
     var dragSettle by remember { mutableStateOf<Job?>(null) }
-    LaunchedEffect(active, busy) {
-        // A screen-off or credential handoff can interrupt a drag without an up event.
-        if (!active || busy) {
-            dragSettle?.cancel()
-            drag.floatValue = 0f
+    val scope = rememberCoroutineScope()
+    fun settle() {
+        dragSettle?.cancel()
+        dragSettle = scope.launch {
+            animate(drag.floatValue, 0f, animationSpec =
+                if (appearance.reducedEffects) tween(0) else spring(dampingRatio = 1f, stiffness = 500f)
+            ) { value, _ -> drag.floatValue = value }
+        }
+    }
+    LaunchedEffect(interactive, resumed, busy, message) {
+        when (LockScreenGesture.handoff(interactive, resumed, busy)) {
+            LockScreenGesture.Handoff.Reset -> {
+                dragSettle?.cancel()
+                drag.floatValue = 0f
+            }
+            LockScreenGesture.Handoff.Hold -> dragSettle?.cancel()
+            LockScreenGesture.Handoff.Restore -> if (drag.floatValue > 0f) settle()
         }
     }
     val glassShaderReady = rememberGlassShaderReadiness { active && !busy && arrival.value >= .999f && drag.floatValue <= .001f }
-    val scope = rememberCoroutineScope()
     // A dismissal request can open Android's credential entry directly. When the
     // fingerprint shortcut is enabled, let the native lock screen offer its sensors.
     val systemHandoff = onSystemUnlock.takeIf { options.showSystemUnlock }
@@ -180,14 +193,6 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
     val unlockGesture = if (onEditClock != null) Modifier else Modifier.pointerInput(busy, appearance.reducedEffects) {
         val velocity = VelocityTracker()
         var distance = 0f
-        fun settle() {
-            dragSettle?.cancel()
-            dragSettle = scope.launch {
-                animate(drag.floatValue, 0f, animationSpec =
-                    if (appearance.reducedEffects) tween(0) else spring(dampingRatio = 1f, stiffness = 500f)
-                ) { value, _ -> drag.floatValue = value }
-            }
-        }
         detectVerticalDragGestures(
             onDragStart = {
                 dragSettle?.cancel()
@@ -207,9 +212,11 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
             onDragEnd = {
                 if (!busy && LockScreenGesture.commits(distance, -velocity.calculateVelocity().y / metrics.density)) {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    // Keep the swipe transform throughout the credential transition.
+                    // A preview has no authentication callback to restore it.
                     onCurrentUnlock()
-                }
-                settle()
+                    if (preview) settle()
+                } else settle()
             })
     }
     val controller = remember(context) { ControlCenterController(context) }

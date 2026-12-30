@@ -50,6 +50,14 @@ data class LockScreenSettings(
 
 /** A deliberate upward drag; distance/velocity in dp so every Pixel has the same threshold. */
 object LockScreenGesture {
+    enum class Handoff { Reset, Hold, Restore }
+
+    fun handoff(interactive: Boolean, resumed: Boolean, authenticating: Boolean) = when {
+        !interactive -> Handoff.Reset
+        authenticating || !resumed -> Handoff.Hold
+        else -> Handoff.Restore
+    }
+
     fun commits(distance: Float, velocity: Float): Boolean = distance.isFinite() && velocity.isFinite() &&
         (distance >= 112f || distance >= 48f && velocity >= 850f)
 }

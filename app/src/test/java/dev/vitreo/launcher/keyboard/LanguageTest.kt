@@ -8,14 +8,18 @@ import java.util.Locale
 
 class LanguageTest {
     private fun data(name: String) = File("src/main/assets/keyboard/$name.json").readText()
-    private val catalog = parseProfiles(data("profiles"))
+    private val extra = JSONObject(data("extra"))
+    private val catalog = parseProfiles(data("profiles"), extra)
     private val layouts = JSONObject(data("layouts"))
-    private val popups = JSONObject(data("popups"))
-    private fun language(p: Profile) = Language(p, layouts.getJSONObject(p.layout), popups)
+    private val popups = JSONObject(data("popups")).apply {
+        val added = extra.getJSONObject("popups")
+        for (k in added.keys()) put(k, added.getJSONObject(k))
+    }
+    private fun language(p: Profile) = Language(p, layouts.optJSONObject(p.layout) ?: extra.getJSONObject("layouts").getJSONObject(p.layout), popups)
 
     @Test fun allProfilesHavePrintableKeysAndControls() {
-        assertEquals(100, catalog.map { it.id }.distinct().size)
-        assertEquals(76, catalog.map { it.layout }.distinct().size)
+        assertEquals(294, catalog.map { it.id }.distinct().size)
+        assertEquals(135, catalog.map { it.layout }.distinct().size)
         catalog.forEach { p ->
             val lang = language(p)
             assertTrue(lang.rows.size in 3..4)
@@ -33,6 +37,15 @@ class LanguageTest {
 
     @Test fun regionalDefaultsAndFallback() {
         fun match(tag: String) = catalog.match(Locale.forLanguageTag(tag))
+        assertEquals("sr-Latn", match("sr-Latn-RS").tag)
+        assertNull(match("sr-Cyrl").dictionary)
+        assertEquals("pt_br", match("pt-BR").dictionary)
+        assertEquals("fil", match("tl").tag)
+        assertEquals("no", match("no").dictionary)
+        assertEquals("nl", match("nl-BE").tag)
+        assertTrue("ẹ" in language(match("yo")).alternatives("e"))
+        assertTrue(language(match("ml")).rows.flatten().contains("്"))
+        assertTrue("ሁ" in language(match("am")).alternatives("ሀ"))
         assertEquals("spanish", match("es-MX").layout)
         assertEquals("azerty", match("fr-FR").layout)
         assertEquals("swiss_german", match("de-CH").layout)
@@ -41,6 +54,18 @@ class LanguageTest {
         assertEquals("ア", language(match("ja")).upper("あ"))
         assertEquals("á", language(match("es")).alternatives("a").first())
         assertEquals("ض", language(match("ar")).rows.first().first())
+    }
+
+    @Test fun dictionariesAreReachableAndPackaged() {
+        val names = extra.getJSONArray("dictionaries").strings()
+        assertEquals(54, names.distinct().size)
+        for (code in names) {
+            assertTrue(code, catalog.any { it.dictionary == code })
+            val words = File("src/main/assets/keyboard/words/$code.txt").readLines()
+            assertTrue(code, words.size in 100..20000)
+            assertEquals(code, words.size, words.distinct().size)
+            assertTrue(code, words.all { it.isNotBlank() })
+        }
     }
 
     @Test fun composition() {

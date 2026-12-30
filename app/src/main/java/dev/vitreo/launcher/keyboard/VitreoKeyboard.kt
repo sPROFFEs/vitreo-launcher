@@ -9,7 +9,7 @@ import android.view.inputmethod.EditorInfo as E
 import android.view.inputmethod.InputMethodManager
 import org.json.JSONObject
 import android.view.inputmethod.InputConnection
-import java.util.Locale
+import java.io.IOException
 import kotlinx.coroutines.*
 
 internal fun initialLayer(type: Int) = when (type and T.TYPE_MASK_CLASS) {
@@ -137,6 +137,7 @@ class VitreoKeyboard : InputMethodService() {
 
     private fun clearCode() {
         code = ""
+        displayed = null
         board?.showCandidates(emptyList())
     }
 
@@ -196,7 +197,7 @@ class VitreoKeyboard : InputMethodService() {
     }
 
     private var personal = emptyList<String>()
-    private data class Undo(val edit: WordEdit, val cursor: Int)
+    private data class Undo(val edit: WordEdit, val cursor: Int, val insertedSpace: Boolean = false)
     private var undo: Undo? = null
     private var skipNextSpace = false
     private val predictionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -205,40 +206,68 @@ class VitreoKeyboard : InputMethodService() {
     private fun predictionsEnabled(): Boolean {
         val editor = visibleEditor ?: return false
         return layer == Layer.Letters && config.predictions && allowsPredictions(type, editor.imeOptions) &&
-            language.profile.locale.language !in listOf("zh", "ja", "ko", "vi")
+            language.profile.locale.language !in listOf("zh", "ja")
     }
 
-    private fun suggestions(connection: InputConnection, locale: Locale, words: List<String>, nextWords: Boolean): List<Suggestion> {
-        val text = try { connection.getSurroundingText(192, 1, 0) } catch (_: RuntimeException) { null }
-            ?: return emptyList()
-        if (text.selectionStart !in 0..text.text.length || text.selectionStart != text.selectionEnd || text.text.getOrNull(text.selectionEnd)?.isLetterOrDigit() == true)
-            return emptyList()
-        return Predictions.suggest(text.text.take(text.selectionStart).toString(), locale, words, nextWords)
+    private var activeDictionary: String? = null
+    private var index: WordIndex? = null
+    private var loading: Job? = null
+    private data class Candidates(val cursor: PredictionCursor, val words: List<Suggestion>)
+    private var displayed: Candidates? = null
+
+    private fun prepareDictionary() {
+        val profile = language.profile
+        val id = profile.dictionary.takeIf { catalog.hasDictionary(profile) }
+        if (id == activeDictionary) return
+        loading?.cancel()
+        index = null
+        activeDictionary = id
+        if (id == null) return
+        loading = predictionScope.launch {
+            index = withContext(Dispatchers.IO) {
+                try {
+                    assets.open("keyboard/words/$id.txt").bufferedReader().use { WordIndex(it.readLines()) }
+                } catch (_: IOException) { null }
+            }
+        }
     }
 
     private fun scheduleSuggestions() {
         pendingSuggestions?.cancel()
         if (!predictionsEnabled()) return
         val connection = currentInputConnection ?: return
+        prepareDictionary()
         val locale = language.profile.locale
         val saved = personal
         val nextWords = config.nextWords
         pendingSuggestions = predictionScope.launch {
-            delay(65)
-            val words = withContext(Dispatchers.IO) { suggestions(connection, locale, saved, nextWords) }
-            board?.showCandidates(words.map { it.word })
+            delay(50)
+            loading?.join()
+            val loaded = index
+            val result = withContext(Dispatchers.IO) {
+                connection.predictionCursor()?.let { cursor ->
+                    Candidates(cursor, Predictions.suggest(cursor.before, locale, saved, nextWords, loaded))
+                }
+            }
+            displayed = result
+            board?.showCandidates(result?.words.orEmpty().map { it.word })
         }
     }
 
     private fun acceptSuggestion(word: String) {
         if (!predictionsEnabled()) return
         val connection = currentInputConnection ?: return
-        // Check the cursor again before appending the completion.
-        val suggestion = suggestions(connection, language.profile.locale, personal, config.nextWords).find { it.word == word } ?: return
+        val shown = displayed ?: return
+        val suggestion = shown.words.find { it.word == word } ?: return
+        // A slow editor can still show the last result after typing or moving the cursor.
+        if (connection.predictionCursor() != shown.cursor) return
+        val edit = shown.cursor.accept(suggestion) ?: return
+        if (!connection.replaceBeforeCursor(edit)) return
         doubleSpace.reset()
-        undo = null
         skipNextSpace = false
-        connection.commitText(suggestion.suffix + " ", 1)
+        undo = Undo(edit, shown.cursor.position + edit.replacement.length - edit.original.length,
+            insertedSpace = shown.cursor.following == null)
+        displayed = null
         updateCaps()
         scheduleSuggestions()
     }
@@ -280,7 +309,7 @@ class VitreoKeyboard : InputMethodService() {
     private fun updateCaps() {
         if (shift == Shift.Locked) return
         val flags = type and (T.TYPE_TEXT_FLAG_CAP_SENTENCES or T.TYPE_TEXT_FLAG_CAP_WORDS or T.TYPE_TEXT_FLAG_CAP_CHARACTERS)
-        shift = if (language.profile.locale.language !in listOf("zh", "ja", "ko", "th", "hi", "bn", "ta") && plainProse(type) && config.autoCaps && flags != 0 &&
+        shift = if (language.supportsCaps && plainProse(type) && config.autoCaps && flags != 0 &&
             (currentInputConnection?.getCursorCapsMode(flags) ?: 0) != 0) Shift.Once else Shift.Off
         board?.updateShift(shift)
     }
@@ -290,13 +319,15 @@ class VitreoKeyboard : InputMethodService() {
             ?: return false
         if (text.selectionStart !in 0..text.text.length || text.selectionStart != text.selectionEnd) return false
         val following = text.text.getOrNull(text.selectionEnd)
-        if (following != null && !following.isWhitespace()) return false
+        if (previous == null && following != null && !following.isWhitespace()) return false
         val before = text.text.take(text.selectionStart).toString()
         val edit = if (previous != null) {
             if (previous.cursor != text.offset + text.selectionStart || !before.endsWith(previous.edit.replacement)) return false
             WordEdit(previous.edit.replacement, previous.edit.original)
         } else {
-            val match = Predictions.automaticEdit(before, language.profile.locale, config, personal) ?: return false
+            // An incomplete index could make a common prefix look unique.
+            if (loading?.isActive == true) return false
+            val match = Predictions.automaticEdit(before, language.profile.locale, config, personal, index) ?: return false
             WordEdit(match.original, match.replacement + " ")
         }
         if (!connection.replaceBeforeCursor(edit)) return false
@@ -321,6 +352,14 @@ class VitreoKeyboard : InputMethodService() {
         val shouldEdit = key == SPACE && !skipNextSpace && !secondSpace && (config.autocorrect || config.autocomplete)
         skipNextSpace = false
         if (predictionsEnabled()) {
+            // A tap on a suggestion may already have supplied the separator.
+            if (key == SPACE && previous?.insertedSpace == true) {
+                val cursor = connection.predictionCursor()
+                if (cursor?.position == previous.cursor && cursor.before.endsWith(previous.edit.replacement)) {
+                    doubleSpace.reset()
+                    return
+                }
+            }
             if (key == DELETE && previous != null && editAtCursor(connection, previous)) return
             if (shouldEdit && editAtCursor(connection, null)) return
         }

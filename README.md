@@ -1,73 +1,61 @@
-# Vitreo Launcher
-
-An Android launcher with iOS-inspired glass, an iOS 16 Classic style and a
-Cyberpunk HUD. Android 12+, English interface, no accounts, ads or analytics.
-Google Play services, root and accessibility services are not required.
-
-**[Download the signed APK](https://github.com/sPROFFEs/vitreo-launcher/releases/latest)**
-· [User guide](docs/guide/GETTING_STARTED.md)
-· [All documentation](docs/README.md)
-· [Changelog](CHANGELOG.md)
-
-<p>
-  <a href="docs/screenshots/ios26-home.webp"><img src="docs/screenshots/thumbs/ios26-home.webp" width="190" alt="iOS 26 style: Home, clock, calendar and glass dock"></a>
-  <a href="docs/screenshots/ios26-controls.webp"><img src="docs/screenshots/thumbs/ios26-controls.webp" width="190" alt="iOS 26 style: Control Center"></a>
-  <a href="docs/screenshots/cyber-lucy-home.webp"><img src="docs/screenshots/thumbs/cyber-lucy-home.webp" width="190" alt="Cyberpunk Lucy style: wallpaper, HUD widgets and dock"></a>
-  <a href="docs/screenshots/cyber-controls.webp"><img src="docs/screenshots/thumbs/cyber-controls.webp" width="190" alt="Cyberpunk style: angular Control Center"></a>
+<h1 align="center">Vitreo Launcher</h1>
+<p align="center">
+  An open-source Android launcher with iOS 26 Liquid Glass, iOS 16 Classic and Cyberpunk themes.
+  <br>Customize Home, the lock screen and an optional offline keyboard in one APK.
 </p>
 
-Real captures of the signed release. [Full gallery and capture details](docs/screenshots/README.md).
+<p align="center">
+  <a href="https://github.com/sPROFFEs/vitreo-launcher/releases/latest"><img alt="Latest stable version" src="https://img.shields.io/github/v/release/sPROFFEs/vitreo-launcher?label=stable&amp;color=2563eb"></a>
+  <a href="docs/guide/GETTING_STARTED.md"><img alt="Android 12 and newer" src="https://img.shields.io/badge/Android-12%2B-237a5b"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-6451ab"></a>
+</p>
 
-## What you can do
+<p align="center">
+  <strong><a href="https://github.com/sPROFFEs/vitreo-launcher/releases/latest">Download the signed APK</a></strong>
+  · <a href="docs/guide/GETTING_STARTED.md">Setup</a>
+  · <a href="docs/screenshots/README.md">Gallery</a>
+  · <a href="CHANGELOG.md">What's new</a>
+</p>
 
-- **Make Home yours:** live icon rearrangement, drag-to-group folders, App Library,
-  per-app theme icons and installed icon packs. Add Android widgets to Home or Today.
-- **Choose a look:** iOS 26 glass, quieter iOS 16 frost, or Cyberpunk with faction
-  palettes and David, Lucy, Rebecca and Kiwi wallpapers. Motion and transparency
-  controls remain available in every theme.
-- **Type across apps** with the optional built-in multilingual keyboard.
-  Choose a light, dark or Cyberpunk style in Settings → Keyboard.
-- **Use optional panels:** Control Center, Notification Center, a shared Home/Lock
-  status bar and a notification island above other apps.
-- **Customize the lock screen:** fonts, colors, clock height and independent
-  wallpapers, with Android authentication. Person-over-clock depth is experimental
-  and off by default.
-- **Keep up to date:** optional RSS news in Today and verified updates from stable
-  GitHub releases. Neither needs a Google account.
+<p align="center">
+  <a href="docs/screenshots/ios26-home.webp"><img src="docs/screenshots/thumbs/ios26-home.webp" width="23%" alt="iOS 26 Home with translucent widgets and glass dock"></a>
+  <a href="docs/screenshots/ios26-lock-editor.webp"><img src="docs/screenshots/thumbs/ios26-lock-editor.webp" width="23%" alt="Lock screen clock and wallpaper editor"></a>
+  <a href="docs/screenshots/cyber-lucy-home.webp"><img src="docs/screenshots/thumbs/cyber-lucy-home.webp" width="23%" alt="Cyberpunk Lucy Home and HUD widgets"></a>
+  <a href="docs/screenshots/cyber-controls.webp"><img src="docs/screenshots/thumbs/cyber-controls.webp" width="23%" alt="Cyberpunk Control Center"></a>
+</p>
 
-## Get started
+Vitreo works without a Google account, Google Play services, root or an
+accessibility service. The interface is in English. No ads or analytics.
+[View all 15 screenshots from version 0.10.14](docs/screenshots/README.md).
 
-1. Install the APK from **Releases**, then select **Vitreo** as Android's default
-   Home app. Keep the system launcher installed.
-2. Swipe right to **Today**, then tap the gear for **Settings**. Choose
-   **Themes & Icons** to change the look.
-3. Hold an app for actions, or move it to start arranging Home. In edit mode,
-   drag immediately; hold over another icon to create a folder.
+## Make it yours
 
-Updates preserve the app identity and signing key. Use **Settings → Software
-Update**, or install a newer release APK over the current one. Debug and Preview
-are separate development apps.
+| Feature | What you can change |
+| --- | --- |
+| [Home and App Library](docs/guide/HOME_AND_WIDGETS.md) | Drag apps into folders, resize icons, assign icon packs and place Android widgets on Home or Today. |
+| [Themes](docs/guide/THEMES.md) | Tune refraction, blur and motion, choose the softer Classic style or switch to a Cyberpunk HUD with character wallpapers. |
+| [Lock screen](docs/guide/LOCK_SCREEN.md) | Stretch the clock, move or remove widgets, choose a separate wallpaper and try experimental depth effects. Android handles authentication. |
+| [Keyboard](docs/guide/GETTING_STARTED.md) | Choose from 294 profiles across 250 languages. Get offline suggestions with 54 built-in dictionaries, save personal words and undo corrections with Backspace. |
+| [Panels and alerts](docs/guide/PANELS.md) | Enable Control Center, Notification Center, a custom status bar or a notification island over other apps. |
+| [News and updates](docs/guide/NEWS_AND_UPDATES.md) | Replace Today with an RSS feed and check for verified stable GitHub releases. |
 
-Vitreo customizes its own surfaces. Android retains Recents, system gestures and
-secure authentication; the optional status bar does not replace SystemUI globally.
-Pixel / GrapheneOS setup and limits are covered in the [lock screen guide](docs/guide/LOCK_SCREEN.md).
+## Install on Android or GrapheneOS
 
-## Documentation and development
+1. Download the APK under **Assets** in the [latest stable release](https://github.com/sPROFFEs/vitreo-launcher/releases/latest) and install it.
+2. Select **Vitreo** as your default Home app. Keep the system launcher installed for Recents and system gestures.
+3. Swipe right to **Today** and tap the gear. Start with **Themes & Icons**. Enable the keyboard, lock screen or notification access only if you want those features.
 
-[Home & widgets](docs/guide/HOME_AND_WIDGETS.md)
-· [Themes & wallpapers](docs/guide/THEMES.md)
-· [Panels & notifications](docs/guide/PANELS.md)
-· [Troubleshooting](docs/guide/TROUBLESHOOTING.md)
+For updates, open **Settings → Software Update** or install a newer signed APK
+over the current one. Debug and Preview builds install separately.
+See [Pixel and GrapheneOS setup](docs/guide/LOCK_SCREEN.md) and [troubleshooting](docs/guide/TROUBLESHOOTING.md).
 
-[Build](BUILDING.md) · [Architecture](docs/development/ARCHITECTURE.md)
-· [Tests](docs/development/TESTING.md) · [Release process](docs/development/RELEASING.md)
+## Explore the project
 
-## Privacy and credits
+[Documentation](docs/README.md) · [Build from source](BUILDING.md) · [Architecture](docs/development/ARCHITECTURE.md) · [Tests](docs/development/TESTING.md) · [Releases](docs/development/RELEASING.md)
 
-App layout, photos and preferences stay on the device. Optional news, updates,
-notification access and overlays are described in [Privacy](PRIVACY.md).
-See [Security](SECURITY.md) for reporting guidance.
+[Privacy](PRIVACY.md) covers local data, permissions and optional network features.
+Use the [security reporting guide](SECURITY.md) for private reports.
 
-MIT licensed. Artwork, fonts and adapted material retain their own licenses:
-[credits and third-party notices](THIRD_PARTY_NOTICES.md). Vitreo is independent
-of Apple, GrapheneOS and CD PROJEKT RED.
+Vitreo is [MIT licensed](LICENSE). See [third-party credits](THIRD_PARTY_NOTICES.md)
+for artwork, fonts and data licenses. Vitreo is independent of Apple,
+GrapheneOS and CD PROJEKT RED.

@@ -96,3 +96,19 @@ Vitreo groups the fully qualified sequences from the
 [Unicode Emoji 17.0 keyboard data](https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt)
 by category and skin tone. © 2025 Unicode, Inc. The [Unicode License v3](app/src/main/assets/licenses/Unicode-3.0.txt)
 is included in the app. Android supplies the emoji artwork.
+
+## Supplemental keyboard layouts and word lists
+
+[Unicode CLDR](https://github.com/unicode-org/cldr-json) character sets from
+`cldr-misc-full` 49.1.0 (© 2001–2026 Unicode, Inc.) supply the letters and
+marks for additional layouts and long-press options in `keyboard/extra.json`.
+These adaptations use the [Unicode License v3](app/src/main/assets/licenses/Unicode-3.0.txt).
+
+The [keyboard word lists](app/src/main/assets/keyboard/words) adapt
+[Hermit Dave’s FrequencyWords](https://github.com/hermitdave/FrequencyWords/tree/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018)
+from [OpenSubtitles 2018 via OPUS](https://opus.nlpl.eu/OpenSubtitles2018.php).
+Vitreo filters by script and frequency, normalizes spelling and punctuation,
+removes duplicates and counts, and keeps up to 20,000 words per dictionary.
+The original and adapted lists use [CC BY-SA 4.0](app/src/main/assets/licenses/CC-BY-SA-4.0.txt).
+[The importer](scripts/import_keyboard_languages.py) records the source revision
+and rebuilds the assets independently of the Android build.

@@ -6,6 +6,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LockScreenSettingsTest {
+    @Test fun credentialHandoffHoldsTheSwipeUntilCancellationOrScreenOff() {
+        val hold = LockScreenGesture.Handoff.Hold
+        assertEquals(hold, LockScreenGesture.handoff(true, true, true))
+        assertEquals(hold, LockScreenGesture.handoff(true, false, true))
+        assertEquals(hold, LockScreenGesture.handoff(true, false, false))
+        assertEquals(LockScreenGesture.Handoff.Restore, LockScreenGesture.handoff(true, true, false))
+        assertEquals(LockScreenGesture.Handoff.Reset, LockScreenGesture.handoff(false, false, true))
+    }
+
     @Test fun classicPresentationPreservesTheStoredModernClockAndThemeOverride() {
         val stored = LockScreenSettings(glassClock = true, clockHeight = 2.2f, clockStyle = 4, clockSize = 118f)
         val classic = Appearance(iosClassic = true, lockScreen = stored)

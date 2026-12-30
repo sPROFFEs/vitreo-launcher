@@ -25,3 +25,20 @@ internal fun InputConnection.tryPeriod(): Boolean {
     if (text.getOrNull(cursor)?.isWhitespace() == false) return false
     return replaceBeforeCursor(WordEdit(" ", ". "))
 }
+
+internal data class PredictionCursor(val before: String, val position: Int, val following: Char?) {
+    fun accept(suggestion: Suggestion): WordEdit? {
+        if (!before.endsWith(suggestion.original)) return null
+        val space = if (following == null) " " else ""
+        return WordEdit(suggestion.original, suggestion.word + space)
+    }
+}
+
+internal fun InputConnection.predictionCursor(): PredictionCursor? {
+    val context = try { getSurroundingText(192, 1, 0) } catch (_: RuntimeException) { null } ?: return null
+    val cursor = context.selectionStart
+    if (cursor != context.selectionEnd || cursor !in 0..context.text.length) return null
+    val following = context.text.getOrNull(cursor)
+    if (following != null && (following.isWordPart() || following.isDigit() || following in "_@/")) return null
+    return PredictionCursor(context.text.take(cursor).toString(), context.offset + cursor, following)
+}

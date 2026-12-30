@@ -131,7 +131,15 @@ in ordinary text fields. Language-specific composition can read up to three
 preceding characters for Telex, kana or Hangul. Zhengma codes are matched
 against an offline dictionary and cleared when input ends. These features are skipped in password fields.
 
-The keyboard stores preferences locally. It has no typing history, clipboard
+With offline suggestions enabled, Vitreo can read up to 192 preceding
+characters and one following character in the current text field. It checks
+the selection again before accepting a suggestion. The keyboard skips
+prediction in password fields, private editors, addresses, URLs and fields
+that request no suggestions. The built-in word lists ship inside the APK.
+Vitreo asks Android to suppress system spell checking during its input session.
+
+The keyboard stores preferences, words you explicitly save and recent emoji
+locally. It has no typing history, clipboard
 collection, network requests or learning dictionary. It shares the launcher's
 Android app identity and permissions, including Internet access. To stop using
 it, select another keyboard and disable Vitreo Keyboard in Android settings.

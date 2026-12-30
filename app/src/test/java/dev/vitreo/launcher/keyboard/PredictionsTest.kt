@@ -9,7 +9,7 @@ import org.junit.Test
 class PredictionsTest {
     @Test fun completionPreservesPrefixAndContext() {
         val es = Locale.forLanguageTag("es")
-        assertEquals(Suggestion("Hola", "la"), Predictions.suggest("Ho", es).first())
+        assertEquals(Suggestion("Hola", "Ho"), Predictions.suggest("Ho", es).first())
         assertEquals("gracias", Predictions.suggest("Muchas ", es).first().word)
         assertEquals("morning", Predictions.suggest("good m", Locale.ENGLISH).first().word)
         assertEquals("TECLADO", Predictions.suggest("TECL", es).first().word)
@@ -54,5 +54,65 @@ class PredictionsTest {
         assertNull(complete("Vitreo"))
         assertNull(complete("teh"))
         assertEquals("keyboard", complete("keybo"))
+    }
+    @Test fun correctsOnTapWithoutOverwritingFollowingText() {
+        val es = Locale.forLanguageTag("es")
+        val item = Predictions.suggest("¡Hloa", es).first()
+        assertEquals(Suggestion("Hola", "Hloa"), item)
+        assertEquals(WordEdit("Hloa", "Hola "), PredictionCursor("¡Hloa", 5, null).accept(item))
+        for (next in listOf(' ', ',', '!')) {
+            assertEquals(WordEdit("Hloa", "Hola"), PredictionCursor("¡Hloa", 5, next).accept(item))
+        }
+        assertNull(PredictionCursor("hola", 4, null).accept(item))
+        assertTrue(Predictions.suggest("user@hloa", es).isEmpty())
+    }
+
+    @Test fun accentsEditsAndContextInMoreLanguages() {
+        val index = WordIndex(listOf("café", "cafetería", "palabra", "pelota", "pelotas", "palabras"))
+        val es = Locale.forLanguageTag("es")
+        fun guesses(text: String) = Predictions.suggest(text, es, index = index).map { it.word }
+        assertTrue("Café" in guesses("Cafe"))
+        for (typo in listOf("palbra", "palabraa", "palabraq", "palabrs", "palabraá")) {
+            assertTrue(typo, "palabra" in guesses(typo))
+        }
+        assertEquals("beaucoup", Predictions.suggest("merci ", Locale.FRENCH).first().word)
+        assertEquals("عليكم", Predictions.suggest("السلام ", Locale.forLanguageTag("ar")).first().word)
+        assertTrue(isDictionaryWord("l’école"))
+        assertTrue(isDictionaryWord("नमस्ते"))
+        assertFalse(isDictionaryWord("bad@word"))
+        assertEquals("İzmir", Predictions.suggest("İz", Locale.forLanguageTag("tr"),
+            index = WordIndex(listOf("izmir"))).first().word)
+    }
+
+    @Test fun extendedIndexNeverAutoAppliesAmbiguousFuzzyChoices() {
+        val index = WordIndex(listOf("journey", "journal", "journeys", "form", "from"))
+        val options = KeyboardOptions(autocorrect = true, autocomplete = true, completionLength = 4)
+        fun edit(word: String) = Predictions.automaticEdit(word, Locale.ENGLISH, options, emptyList(), index)?.replacement
+        assertNull(edit("jour"))
+        assertNull(edit("from"))
+        assertNull(edit("journel"))
+        assertEquals("journal", edit("journa"))
+        assertEquals("journey", edit("joureny"))
+        assertNull(edit("foo/joureny"))
+    }
+
+    @Test fun actualSpanishDictionaryProtectsValidWordsAndOffersAccents() {
+        val words = java.io.File("src/main/assets/keyboard/words/es.txt").readLines()
+        val index = WordIndex(words)
+        val locale = Locale.forLanguageTag("es")
+        for (valid in listOf("esta", "como", "estas", "si", "porque")) {
+            assertNull(Predictions.automaticEdit(valid, locale, KeyboardOptions(autocorrect = true), emptyList(), index))
+        }
+        assertEquals("también", Predictions.suggest("tambien", locale, index = index).first().word)
+        assertTrue(Predictions.suggest("tambi", locale, index = index).none { it.word == "tambien" })
+        fun corrected(word: String) = Predictions.automaticEdit(word, locale,
+            KeyboardOptions(autocorrect = true), emptyList(), index)?.replacement
+        assertEquals("gracias", corrected("graciass"))
+        assertEquals("teclado", corrected("tecllado"))
+        assertEquals("Corazón", corrected("Corazon"))
+        assertNull(corrected("graciasss"))
+        assertNull(corrected("perro"))
+        assertTrue(Predictions.suggest("corazo", locale, index = index).any { it.word == "corazón" })
+        assertTrue(Predictions.suggest("hloa", locale, listOf("Hloa"), index = index).none { it.word == "hola" })
     }
 }

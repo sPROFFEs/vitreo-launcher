@@ -21,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Color
@@ -55,6 +57,13 @@ private fun libraryIconDp(width: Float): Float {
     return remember(appearance, width) { libraryIconSize(appearance, width) }
 }
 
+// Some IMEs briefly report their entire window as the keyboard during attachment.
+// In that case padding would collapse the search field and results to zero height.
+internal fun searchImePadding(available: Int, bottom: Int, navigation: Int, header: Int): Int {
+    val keyboard = (bottom - navigation).coerceAtLeast(0)
+    return if (available - keyboard < header) 0 else keyboard
+}
+
 @Composable
 fun Spotlight(records: List<AppRecord>, apps: Map<String, AppRecord>, suggestions: List<AppRecord>,
     query: String, onQueryChange: (String) -> Unit,
@@ -65,8 +74,14 @@ fun Spotlight(records: List<AppRecord>, apps: Map<String, AppRecord>, suggestion
     val results = remember(query, index, suggestions, alphabetical) {
         if (!alphabetical && query.isBlank()) suggestions.take(8) else index.results(query)
     }
-    Column(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .32f)).safeDrawingPadding()
-        .imePadding().padding(horizontal = 18.dp).testTag("library_title")) {
+    val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    val ime = WindowInsets.ime
+    Column(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .32f)).windowInsetsPadding(bars)
+        .layout { measurable, constraints ->
+            val bottom = searchImePadding(constraints.maxHeight, ime.getBottom(this), bars.getBottom(this), 112.dp.roundToPx())
+            val child = measurable.measure(constraints.offset(vertical = -bottom))
+            layout(child.width, child.height + bottom) { child.placeRelative(0, 0) }
+        }.padding(horizontal = 18.dp).testTag("library_title")) {
         Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             GlassPanel(Modifier.weight(1f).height(49.dp), radius = if (LocalGlass.current.appearance.iosClassic) 12f else 25f, tint = .24f, contentColor = Color.White) {
                 Row(Modifier.fillMaxSize().padding(horizontal = 13.dp), verticalAlignment = Alignment.CenterVertically) {

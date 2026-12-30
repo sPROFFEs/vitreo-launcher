@@ -1,5 +1,18 @@
 # Cambios
 
+## 1.0.0
+
+- La pantalla de bloqueo conserva el cristal y la posición de las tarjetas de
+  notificación al pasar a la autenticación de Android. Si se cancela, las
+  tarjetas vuelven suavemente a su posición inicial.
+- El teclado incluye 294 perfiles y 54 diccionarios sin conexión. Mejora las
+  sugerencias con tildes, la corrección al pulsar espacio y la protección de
+  palabras personales. Retroceso permite deshacer el último cambio.
+- Mientras Vitreo es el teclado activo, Android deja de subrayar palabras con
+  su corrector. Las aplicaciones pueden seguir usando su propio corrector.
+- La búsqueda conserva el campo y los resultados si el teclado comunica
+  temporalmente que ocupa toda la pantalla.
+
 ## 0.11.5
 
 - Home recupera la escala de los iconos si se interrumpe la apertura de una

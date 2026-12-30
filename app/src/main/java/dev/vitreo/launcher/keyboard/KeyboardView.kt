@@ -161,6 +161,10 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
         for (word in words) strip.addView(TextView(context).apply {
             text = word
             textSize = if (prediction) 16f else 21f
+            if (prediction) {
+                setAutoSizeTextTypeUniformWithConfiguration(11, 16, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
             maxLines = 1
             gravity = Gravity.CENTER
             setTextColor(palette.ink)
@@ -247,7 +251,7 @@ internal class KeyboardView(context: Context) : LinearLayout(context) {
         var choice = 0
         val accents = when {
             hint == null -> language.alternatives(key)
-            !options.mergeHints -> listOf(hint)
+            !options.mergeHints && !language.profile.layout.startsWith("compact_") -> listOf(hint)
             else -> (listOf(hint) + language.alternatives(key)).distinct()
         }
         fun dismissPopup() {
