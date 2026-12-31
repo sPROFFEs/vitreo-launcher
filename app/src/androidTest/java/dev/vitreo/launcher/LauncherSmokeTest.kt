@@ -222,7 +222,7 @@ class LauncherSmokeTest {
             returnHome()
             listOf("lock-ios" to 1, "lock-cyber" to 2, "lock-large-clock" to 1).forEach { (name, theme) ->
                 compose.runOnUiThread {
-                    dev.vitreo.launcher.lock.LockScreenActivity.preview(context, original.copy(homeStatusBar = true, lockScreen =
+                    dev.vitreo.launcher.lock.LockScreenActivity.preview(context, original.copy(homeStatusBar = true, reducedEffects = false, lockScreen =
                         dev.vitreo.launcher.core.LockScreenSettings(theme = theme, clockSize = if (name == "lock-large-clock") 132f else 104f,
                             clockStyle = if (name == "lock-large-clock") 2 else 0, clockHeight = if (name == "lock-large-clock") 2.1f else 1f,
                             wallpaper = if (theme == 2) 8 else -1, showSystemUnlock = name != "lock-ios")))
@@ -245,6 +245,27 @@ class LauncherSmokeTest {
                 File(directory, "$name.png").outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
                 assertTrue("$name clock must fit: " + layouts.joinToString { "size=${it.size}, constraints=${it.layoutInput.constraints}, font=${it.layoutInput.style.fontSize}, lineHeight=${it.layoutInput.style.lineHeight}, widthOverflow=${it.didOverflowWidth}, heightOverflow=${it.didOverflowHeight}" },
                     layouts.isNotEmpty() && layouts.none { it.didOverflowWidth || it.didOverflowHeight })
+                if (name == "lock-large-clock") {
+                    val swipe = compose.onNodeWithTag("lock_swipe")
+                    val clock = compose.onNodeWithTag("lock_clock")
+                    val rest = clock.fetchSemanticsNode().boundsInRoot
+                    val area = swipe.fetchSemanticsNode().boundsInRoot
+                    // Inspect the frame Android may retain when it shows the fingerprint sensor.
+                    swipe.performTouchInput {
+                        down(rest.center - area.topLeft)
+                        moveBy(Offset(0f, -context.resources.displayMetrics.density * 160f), delayMillis = 240)
+                    }
+                    try {
+                        val held = clock.fetchSemanticsNode().boundsInRoot
+                        assertTrue("Clock follows the swipe", held.top < rest.top)
+                        assertTrue("Full clock remains below the header during handoff",
+                            held.top > area.top && held.height >= rest.height * .94f)
+                    } finally {
+                        swipe.performTouchInput { cancel() }
+                    }
+                    compose.waitForIdle()
+                    assertEquals(rest.top, clock.fetchSemanticsNode().boundsInRoot.top, 1f)
+                }
                 if (name == "lock-ios") compose.onNodeWithTag("lock_system_unlock").assertDoesNotExist()
                 else {
                     compose.onNodeWithTag("lock_system_unlock").performClick()

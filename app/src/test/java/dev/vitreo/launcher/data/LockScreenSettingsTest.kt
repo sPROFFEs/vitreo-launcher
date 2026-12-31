@@ -6,6 +6,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LockScreenSettingsTest {
+    @Test fun clockAndDateStayInsideTheViewportDuringLongSwipes() {
+        with(LockScreenGesture) {
+            assertEquals(0f, progress(-10f))
+            assertEquals(0f, progress(0f))
+            assertEquals(1f, progress(MAX_DRAG_DP))
+            var previous = 0f
+            for (distance in 1..600) {
+                val p = progress(distance.toFloat())
+                assertTrue(p in previous..1f)
+                assertTrue(TOP_GAP_DP - liftDp(p) >= 6f)
+                previous = p
+            }
+        }
+    }
+
     @Test fun credentialHandoffHoldsTheSwipeUntilCancellationOrScreenOff() {
         val hold = LockScreenGesture.Handoff.Hold
         assertEquals(hold, LockScreenGesture.handoff(true, true, true))

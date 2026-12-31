@@ -1,5 +1,12 @@
 # Cambios
 
+## 1.0.1
+
+- El reloj y la fecha se mantienen dentro de la pantalla al deslizar para
+  desbloquear con la huella, incluso con el reloj alargado al máximo.
+- El fondo, la profundidad y los controles acompañan el gesto de desbloqueo.
+  Al retomar un gesto cancelado, la animación continúa desde su posición actual.
+
 ## 1.0.0
 
 - La pantalla de bloqueo conserva el cristal y la posición de las tarjetas de

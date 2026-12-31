@@ -50,6 +50,18 @@ data class LockScreenSettings(
 
 /** A deliberate upward drag; distance/velocity in dp so every Pixel has the same threshold. */
 object LockScreenGesture {
+    const val TOP_GAP_DP = 22
+    const val MAX_DRAG_DP = 300f
+
+    // Ease out into the last stretch of a swipe. Never push the date or clock
+    // through the top of the scroll viewport, even if Android freezes this frame.
+    fun progress(distance: Float): Float {
+        val remaining = 1f - (distance / MAX_DRAG_DP).coerceIn(0f, 1f)
+        return 1f - remaining * remaining * remaining
+    }
+
+    fun liftDp(progress: Float) = (TOP_GAP_DP - 6) * progress
+
     enum class Handoff { Reset, Hold, Restore }
 
     fun handoff(interactive: Boolean, resumed: Boolean, authenticating: Boolean) = when {

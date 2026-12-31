@@ -165,6 +165,14 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
         else arrival.animateTo(1f, spring(dampingRatio = 1f, stiffness = 300f))
     }
     val drag = remember { mutableFloatStateOf(0f) }
+    val progress = remember { derivedStateOf { LockScreenGesture.progress(drag.floatValue) } }
+    fun wallpaperScale() = if (appearance.reducedEffects) 1f else
+        1f + progress.value * .042f + (1f - arrival.value) * .025f
+    val controlsMotion = Modifier.graphicsLayer {
+        val p = progress.value
+        alpha = arrival.value * (1f - p * .82f)
+        if (!appearance.reducedEffects) translationY = -8.dp.toPx() * p
+    }
     var dragSettle by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
     fun settle() {
@@ -190,27 +198,28 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
     // fingerprint shortcut is enabled, let the native lock screen offer its sensors.
     val systemHandoff = onSystemUnlock.takeIf { options.showSystemUnlock }
     val onCurrentUnlock by rememberUpdatedState(systemHandoff ?: onUnlock)
-    val unlockGesture = if (onEditClock != null) Modifier else Modifier.pointerInput(busy, appearance.reducedEffects) {
+    val unlockGesture = if (onEditClock != null || busy || !active) Modifier else Modifier.pointerInput(appearance.reducedEffects, metrics.density) {
         val velocity = VelocityTracker()
         var distance = 0f
+        var startOffset = 0f
         detectVerticalDragGestures(
             onDragStart = {
                 dragSettle?.cancel()
                 distance = 0f
                 velocity.resetTracking()
-                drag.floatValue = 0f
+                startOffset = drag.floatValue
             },
             onVerticalDrag = { change, delta ->
-                if (!busy) {
-                    change.consume()
-                    distance = (distance - delta / metrics.density).coerceIn(0f, 300f)
-                    velocity.addPosition(change.uptimeMillis, change.position)
-                    drag.floatValue = distance
-                }
+                change.consume()
+                // Resume the visual position if a spring is interrupted, but only
+                // count movement from this gesture toward authentication.
+                distance = (distance - delta / metrics.density).coerceIn(-startOffset, LockScreenGesture.MAX_DRAG_DP)
+                velocity.addPosition(change.uptimeMillis, change.position)
+                drag.floatValue = (startOffset + distance).coerceAtMost(LockScreenGesture.MAX_DRAG_DP)
             },
             onDragCancel = { settle() },
             onDragEnd = {
-                if (!busy && LockScreenGesture.commits(distance, -velocity.calculateVelocity().y / metrics.density)) {
+                if (LockScreenGesture.commits(distance, -velocity.calculateVelocity().y / metrics.density)) {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     // Keep the swipe transform throughout the credential transition.
                     // A preview has no authentication callback to restore it.
@@ -244,7 +253,7 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
                 viewport = Viewport(it.width.toFloat(), it.height.toFloat())
             }.testTag("lock_screen")) {
                 background?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize().graphicsLayer {
-                    scaleX = 1f + drag.floatValue / 4000f + (1f - arrival.value) * .025f; scaleY = scaleX
+                    scaleX = wallpaperScale(); scaleY = scaleX
                     alpha = arrival.value * wallpaperAlpha.value
                 }.testTag("lock_wallpaper"), contentScale = ContentScale.Crop) }
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .40f), Color.Transparent, Color.Black.copy(alpha = .42f)))))
@@ -267,12 +276,18 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
                       val accessoryGap by animateDpAsState(if ((options.widgetPlacement == 2 || options.widgetPlacement == 0 && tall) && clockPixels > 0 && accessoryPixels > 0) availableGap else 0.dp,
                           if (appearance.reducedEffects) tween(0) else tween(240), label = "Lock accessories position")
                       Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState(), enabled = onEditClock != null).heightIn(min = maxHeight).graphicsLayer {
-                          translationY = (-drag.floatValue * .65f + (1f - arrival.value) * 16f) * metrics.density
-                          alpha = arrival.value * (1f - drag.floatValue / 360f).coerceIn(.2f, 1f)
+                          val p = progress.value
+                          alpha = arrival.value * (1f - .78f * p)
+                          if (!appearance.reducedEffects) {
+                              transformOrigin = TransformOrigin(.5f, 0f)
+                              translationY = ((1f - arrival.value) * 16f - LockScreenGesture.liftDp(p)) * density
+                              scaleX = 1f - .045f * p
+                              scaleY = scaleX
+                          }
                       },
                           horizontalAlignment = Alignment.CenterHorizontally) {
                        Column(Modifier.onSizeChanged { clockPixels = it.height }, horizontalAlignment = Alignment.CenterHorizontally) {
-                        Spacer(Modifier.height(22.dp))
+                        Spacer(Modifier.height(LockScreenGesture.TOP_GAP_DP.dp))
                         if (options.showDate) Text(SimpleDateFormat(if (cyber) "EEEE, MMMM d" else "EEE MMM d", Locale.ENGLISH).format(Date(now)),
                             color = Color(options.clockColor), fontSize = 19.sp, fontWeight = FontWeight.Medium,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -346,7 +361,7 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
                       }
                     }
                     if (onEditClock != null) Spacer(Modifier.height(96.dp)) else {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(controlsMotion.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         if (systemHandoff != null) {
                             val fingerprint = remember(context) { context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_FINGERPRINT) }
                             TextButton(onClick = systemHandoff, enabled = !busy,
@@ -365,7 +380,7 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
                     val notice = localMessage
                     if (notice != null) Text(notice, color = Color.White, fontSize = 13.sp,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp).testTag("lock_message"))
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp).testTag("lock_shortcuts"), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Row(controlsMotion.fillMaxWidth().padding(horizontal = 22.dp).testTag("lock_shortcuts"), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         if (options.showFlashlight) LockShortcut(if (device.torchOn) Icons.Outlined.FlashlightOff else Icons.Outlined.FlashlightOn,
                             if (device.torchOn) "Turn flashlight off" else "Turn flashlight on", "lock_flashlight", active = device.torchOn) {
                             if (preview) localMessage = "Flashlight is available on the real lock screen."
@@ -376,7 +391,7 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
                         if (options.showCamera) LockShortcut(Icons.Outlined.PhotoCamera, "Secure camera", "lock_camera", onClick = onCamera)
                         else Spacer(Modifier.size(54.dp))
                     }
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(top = 8.dp, bottom = 14.dp),
+                    Column(controlsMotion.fillMaxWidth().padding(horizontal = 22.dp).padding(top = 8.dp, bottom = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         TextButton(onClick = onUnlock, enabled = !busy, modifier = Modifier.testTag("lock_unlock")) {
                             Text(if (busy) "Continue on Android…" else "Use PIN or password", color = Color.White, fontSize = 14.sp)
@@ -386,8 +401,8 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
                 }
                 if (options.depthEffect) foreground?.let { image ->
                     LockDepthLayer(image, depthClock, depthRoot, clockRestBounds,
-                        scale = { 1f + drag.floatValue / 4000f + (1f - arrival.value) * .025f },
-                        opacity = { arrival.value * (1f - drag.floatValue / 180f).coerceIn(0f, 1f) },
+                        scale = { wallpaperScale() },
+                        opacity = { arrival.value * wallpaperAlpha.value * (1f - progress.value) },
                         modifier = Modifier.matchParentSize().testTag("lock_depth_layer"))
                 }
             }

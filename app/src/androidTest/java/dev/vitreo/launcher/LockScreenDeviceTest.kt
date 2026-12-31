@@ -270,6 +270,10 @@ class LockScreenDeviceTest {
         await("native unlock still works") { !keyguard.isDeviceLocked }
         shell("input keyevent KEYCODE_HOME")
         val home = compose.onNodeWithTag("launcher_root")
+        // HOME dispatch returns before the launcher has necessarily attached its Compose root.
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithTag("launcher_root").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+        }
         home.assertIsDisplayed()
         compose.waitUntil(15_000) { home.fetchSemanticsNode().config[LauncherReadyKey] }
         val before = home.fetchSemanticsNode().config[HomeRevealSerialKey]
