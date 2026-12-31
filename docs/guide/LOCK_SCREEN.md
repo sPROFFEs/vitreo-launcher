@@ -25,7 +25,8 @@ lock screen**. A preview never enables the feature or authenticates the device.
   use each widget's minus button to remove it. **Widgets** offers Battery, Next
   alarm, order, Automatic / Below clock / Bottom placement and Remove All Widgets.
   The empty editor area shows **Add Widgets**; real use leaves that space clear.
-  Placement adapts when the clock or notifications need more room.
+  Notifications appear above the shortcuts. A stretched clock shortens as
+  alerts arrive and returns to your saved height when the stack clears.
 - Camera and flashlight shortcuts can be hidden individually. Taps give a short
   system haptic response, respecting Android's haptic preferences.
 - Show battery, next alarm and optional notification summaries. Cyberpunk also

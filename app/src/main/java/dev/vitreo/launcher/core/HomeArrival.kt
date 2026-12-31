@@ -17,7 +17,10 @@ fun homeArrivalProgress(centerX: Float, centerY: Float, width: Float, height: Fl
     val delay = (1f - radius) * .14f
     val t = ((timeline - delay) / (1f - delay)).coerceIn(0f, 1f)
     val remaining = 1f - t
-    return 1f - remaining * remaining * remaining
+    // Zero velocity at both ends. The old cubic started at maximum speed,
+    // so the first visible frame could jump a whole cell on slower devices.
+    val squared = remaining * remaining
+    return (1f - squared * squared * (1f + 4f * t)).coerceIn(0f, 1f)
 }
 
 /** A radial start beyond the nearest screen edge, settling into the unchanged grid cell. */

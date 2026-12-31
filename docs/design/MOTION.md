@@ -37,7 +37,8 @@ areas permit ordinary reordering. Logical slot hit testing avoids oscillating
 against moving icon bounds. Widget rectangles remain reserved, and committing
 uses current entries so a concurrent removal/rename is not overwritten.
 
-Adjacent pager pages are prepared with inactive semantics hidden. Empty vertical
+Touch navigation prepares adjacent pages with inactive semantics hidden. Keyboard
+navigation loads the visible page so a preloaded control cannot steal focus. Empty vertical
 scroll interception is removed when rows fit. Horizontal swipes yield to paging;
 edge navigation completes even when the current-page index changes midway.
 
@@ -84,10 +85,29 @@ and coexistence policies are in the [island guide](../guide/NOTIFICATION_ISLAND.
 ## Lock Screen
 
 The central gesture region stays stationary while clock/accessories follow the
-finger. Wake uses a bounded reveal once the backdrop is ready. Wallpaper/crop/dim
+finger. The clock can appear while the wallpaper loads. Wallpaper/crop/dim
 are shared with the optional depth foreground, which is clipped to the clock and
 fades during swipe. Model inference is a cached still-image operation, not an
 animation-frame task. Android owns authentication and its fingerprint UI.
+
+The final three seconds of Apple's [Fluid Time demonstration](https://www.apple.com/newsroom/videos/2025/autoplay/06/apple-introduces-a-delightful-and-elegant-new-software-design/apple-wwdc25-liquid-glass-lock-screen-fluid-time/large_2x.mp4)
+show notifications arriving below the clock. The top of the time stays in place
+while its lower edge moves up. Vitreo uses the number of visible app groups
+(up to two rows) and the available height to shorten the stretched glyph layer.
+Clearing the stack restores the editor preference. The bottom list scrolls
+independently, as described in the [iPhone notification guide](https://support.apple.com/guide/iphone/view-and-respond-to-notifications-iph6534c01bc/26/ios/26).
+
+Apple's [Designing Fluid Interfaces](https://developer.apple.com/videos/play/wwdc2018/803/)
+and [Animate with springs](https://developer.apple.com/videos/play/wwdc2023/10158/)
+explain why a transition should inherit a gesture's velocity. Vitreo limits the
+return velocity to keep the clock inside its top margin. Pulling down either
+system panel transfers velocity in units of panel travel per second. Home icons
+accelerate from rest once Android reveals the launcher.
+
+[Meet Liquid Glass](https://developer.apple.com/videos/play/wwdc2025/219/) and
+[Frad Lee's flashlight example](https://github.com/FradSer/FluidInterfacesSwiftUI/blob/26d9220318944cdd37c18c2a8c59e5872bd3f7fc/Shared/Views/FlashlightButtonView.swift)
+informed shortcut feedback. Vitreo retains single-tap activation and Android
+haptics. Only the system keyguard owns biometric prompts and authentication.
 
 ## References and evidence
 

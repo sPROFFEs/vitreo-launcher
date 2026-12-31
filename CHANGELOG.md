@@ -1,5 +1,17 @@
 # Cambios
 
+## 1.0.2
+
+- El reloj alargado de la pantalla de bloqueo deja espacio a las notificaciones
+  y recupera su altura al retirarlas. Las tarjetas aparecen sobre los accesos
+  directos y el contador suma los avisos agrupados por aplicación.
+- El gesto de desbloqueo conserva el impulso al soltar y permite cancelar
+  al invertir la dirección. La huella queda entre la cámara y la linterna.
+- Los iconos de Home aceleran desde el reposo. El centro de control y las
+  notificaciones responden a la velocidad del gesto de apertura.
+- Al volver a Home con un teclado físico, Today ya no roba el foco.
+  Las vistas previas de bloqueo se abren sin mensajes del tema anterior.
+
 ## 1.0.1
 
 - El reloj y la fecha se mantienen dentro de la pantalla al deslizar para

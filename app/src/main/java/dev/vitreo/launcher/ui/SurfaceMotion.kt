@@ -35,7 +35,8 @@ enum class SurfaceKind { Folder, Category, Search, Controls, Notifications, Page
  * Keep the outgoing content alive until its last frame, including a folder's icon and page position. */
 @Composable
 fun <T : Any> SurfaceHost(target: T?, kind: (T) -> SurfaceKind, origin: TransformOrigin,
-    onClose: () -> Unit, progressChanged: (Float) -> Unit = {}, forward: Boolean = true, openingState: State<Float?>? = null, content: @Composable (T) -> Unit) {
+    onClose: () -> Unit, progressChanged: (Float) -> Unit = {}, forward: Boolean = true, openingState: State<Float?>? = null,
+    openingVelocity: State<Float>? = null, content: @Composable (T) -> Unit) {
     val openingProgress = openingState?.value
     var retained by remember { mutableStateOf(target) }
     val displayed = target ?: retained
@@ -83,9 +84,13 @@ fun <T : Any> SurfaceHost(target: T?, kind: (T) -> SurfaceKind, origin: Transfor
             if (currentTarget != target) return@launch
             if (target != null) retained = target
             if (openingProgress != null) { progress.stop(); return@launch }
-            lastOpeningProgress?.let { progress.snapTo(it); lastOpeningProgress = null }
+            val pullVelocity = lastOpeningProgress?.let {
+                progress.snapTo(it)
+                lastOpeningProgress = null
+                openingVelocity?.value
+            }
             fingerProgress?.let { progress.snapTo(it); fingerProgress = null }
-            val velocity = releaseVelocity ?: progress.velocity
+            val velocity = releaseVelocity ?: pullVelocity ?: progress.velocity
             releaseVelocity = null
             progress.animateTo(if (target != null) 1f else 0f,
                 if (reduced) tween(120) else if (target == null) LauncherMotion.close() else LauncherMotion.panel(cyber),
@@ -94,7 +99,7 @@ fun <T : Any> SurfaceHost(target: T?, kind: (T) -> SurfaceKind, origin: Transfor
             if (target == null) retained = null
         }
     }
-    // Scrim/blur use bounded opacity; geometry keeps the spring's small overshoot.
+    // Keep backdrop opacity and surface geometry on the same bounded timeline.
     LaunchedEffect(Unit) { snapshotFlow { (fingerProgress ?: currentOpening ?: lastOpeningProgress ?: progress.value).coerceIn(0f, 1f) }.collect(progressChanged) }
     if (displayed != null) {
         val style = kind(displayed)
@@ -174,16 +179,22 @@ fun <T : Any> SurfaceHost(target: T?, kind: (T) -> SurfaceKind, origin: Transfor
             }
         }
         Box(Modifier.fillMaxSize().then(gesture).graphicsLayer {
-            val p = (fingerProgress ?: openingProgress ?: lastOpeningProgress ?: progress.value).coerceIn(-.05f, 1.06f)
-            alpha = (p * 2.5f).coerceIn(0f, 1f)
+            val p = (fingerProgress ?: openingProgress ?: lastOpeningProgress ?: progress.value).coerceIn(0f, 1f)
+            val fade = (p * 2.5f).coerceIn(0f, 1f)
+            alpha = fade * fade * (3f - 2f * fade)
             if (!reduced) {
                 val start = when (style) {
                     SurfaceKind.Folder -> if (cyber) .94f else .25f
-                    SurfaceKind.Category -> if (cyber) .97f else .86f
+                    SurfaceKind.Category -> if (cyber) .97f else .76f
+                    SurfaceKind.Controls -> if (cyber) 1f else .93f
                     else -> 1f
                 }
                 scaleX = start + (1f - start) * p; scaleY = scaleX
-                transformOrigin = if (style == SurfaceKind.Folder || style == SurfaceKind.Category) origin else TransformOrigin.Center
+                transformOrigin = when (style) {
+                    SurfaceKind.Folder, SurfaceKind.Category -> origin
+                    SurfaceKind.Controls -> TransformOrigin(.82f, 0f)
+                    else -> TransformOrigin.Center
+                }
                 translationY = when (style) {
                     SurfaceKind.Search -> (1f - p) * if (dismissDown) size.height * .22f else -65 * density
                     SurfaceKind.Controls, SurfaceKind.Notifications -> (1f - p) * size.height * if (cyber) -.58f else -.28f

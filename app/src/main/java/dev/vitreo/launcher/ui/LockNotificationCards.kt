@@ -1,5 +1,6 @@
 package dev.vitreo.launcher.ui
 
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
@@ -25,9 +26,13 @@ import dev.vitreo.launcher.data.LockNotice
 
 @Composable
 fun LockNotificationCards(notices: List<LockNotice>, modifier: Modifier = Modifier, onOpen: (String) -> Unit) {
+    val reduced = LocalGlass.current.appearance.reducedEffects
     LazyColumn(modifier.fillMaxWidth().clipToBounds().testTag("lock_notifications"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         items(notices,key={it.key}) { notice ->
-            GlassPanel(Modifier.fillMaxWidth().testTag("lock_notice:${notice.packageName}").clickable(onClickLabel="Unlock to open ${notice.app}") { onOpen(notice.key) },
+            val motion = if (reduced) Modifier else Modifier.animateItem(
+                fadeInSpec = tween(155), placementSpec = spring(dampingRatio = 1f, stiffness = 370f),
+                fadeOutSpec = null)
+            GlassPanel(motion.fillMaxWidth().testTag("lock_notice:${notice.packageName}").clickable(onClickLabel="Unlock to open ${notice.app}") { onOpen(notice.key) },
                 radius=if(LocalGlass.current.appearance.iosClassic) 22f else 24f,tint=.23f,
                 material=GlassMaterial.Regular,contentColor=Color.White,interactive=true) {
                 Row(Modifier.heightIn(min=76.dp).padding(14.dp),verticalAlignment=Alignment.CenterVertically) {

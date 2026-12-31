@@ -4,6 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HomeArrivalTest {
+    @Test fun revealAcceleratesFromRestAndSettlesWithoutReversing() {
+        fun progress(t: Float) = homeArrivalProgress(0f, 0f, 800f, 1600f, t)
+        assertTrue(progress(.01f) < .002f)
+        assertTrue(progress(.99f) > .999f)
+        var previous = 0f
+        for (frame in 1..120) {
+            val p = progress(frame / 120f)
+            assertTrue(p in previous..1f)
+            previous = p
+        }
+    }
+
     @Test fun outerCellsLeadAndEveryCellReachesItsRestPosition() {
         val edge = homeArrivalProgress(55f, 130f, 800f, 1600f, .25f)
         val inner = homeArrivalProgress(380f, 770f, 800f, 1600f, .25f)

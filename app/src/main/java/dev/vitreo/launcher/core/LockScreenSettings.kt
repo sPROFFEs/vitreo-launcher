@@ -60,6 +60,17 @@ object LockScreenGesture {
         return 1f - remaining * remaining * remaining
     }
 
+    // A card stack borrows only the extra stretch selected in the editor when
+    // possible. Keep the date fixed and reserve room for at least one full row.
+    fun clockHeightPx(natural: Int, preferred: Int, available: Int, rows: Float, density: Float): Int {
+        val n = rows.coerceIn(0f, 2f)
+        if (n == 0f) return preferred
+        val relaxed = preferred - (preferred - natural).coerceAtLeast(0) * (.34f * n)
+        val room = available - 88f * density * n
+        val minimum = minOf(natural.toFloat(), 76f * density, preferred.toFloat())
+        return minOf(relaxed, room).coerceAtLeast(minimum).toInt()
+    }
+
     fun liftDp(progress: Float) = (TOP_GAP_DP - 6) * progress
 
     enum class Handoff { Reset, Hold, Restore }
@@ -70,6 +81,6 @@ object LockScreenGesture {
         else -> Handoff.Restore
     }
 
-    fun commits(distance: Float, velocity: Float): Boolean = distance.isFinite() && velocity.isFinite() &&
+    fun commits(distance: Float, velocity: Float): Boolean = distance.isFinite() && velocity.isFinite() && velocity > -450f &&
         (distance >= 112f || distance >= 48f && velocity >= 850f)
 }

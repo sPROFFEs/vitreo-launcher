@@ -6,6 +6,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LockScreenSettingsTest {
+    @Test fun noticesBorrowClockStretchAndReturnItWhenTheStackClears() {
+        for (density in listOf(1f, 2.625f, 4f)) {
+            val natural = (120 * density).toInt()
+            val tall = (280 * density).toInt()
+            fun height(rows: Float) = LockScreenGesture.clockHeightPx(natural, tall, tall, rows, density)
+            assertEquals(tall, height(0f))
+            var previous = tall
+            for (step in 1..40) {
+                val current = height(step / 20f)
+                assertTrue(current in (76 * density).toInt()..previous)
+                previous = current
+            }
+            assertTrue(tall - height(1f) >= 87 * density)
+            assertEquals(height(2f), height(12f))
+            assertEquals(natural, LockScreenGesture.clockHeightPx(natural, natural, (400 * density).toInt(), 2f, density))
+            assertEquals(tall, height(0f))
+        }
+    }
+
     @Test fun clockAndDateStayInsideTheViewportDuringLongSwipes() {
         with(LockScreenGesture) {
             assertEquals(0f, progress(-10f))
@@ -111,6 +130,7 @@ class LockScreenSettingsTest {
         assertFalse(LockScreenGesture.commits(80f, -1000f))
         assertFalse(LockScreenGesture.commits(100f, 100f))
         assertTrue(LockScreenGesture.commits(48f, 850f)); assertTrue(LockScreenGesture.commits(112f, 0f))
+        assertFalse(LockScreenGesture.commits(130f, -660f))
         assertFalse(LockScreenGesture.commits(Float.NaN, 9999f))
         assertFalse(LockScreenGesture.commits(120f, Float.POSITIVE_INFINITY))
     }

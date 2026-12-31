@@ -208,7 +208,20 @@ class LockScreenDeviceTest {
             dev.vitreo.launcher.data.lockNotices(dev.vitreo.launcher.data.SystemBridge.state.value.notices).isNotEmpty()
         }
         compose.onNodeWithText("A real Android notification displayed by Vitreo.").assertDoesNotExist()
-        compose.onNodeWithTag("lock_notifications").onChildren().onFirst().performClick()
+        fun setTallClock(notices: Boolean) = instrumentation.runOnMainSync {
+            LockScreenRuntime.configure(Appearance(lockScreen = dev.vitreo.launcher.core.LockScreenSettings(
+                clockHeight = 2.4f, clockSize = 132f, showNotifications = notices, idleTimeoutSeconds = 30)))
+        }
+        setTallClock(false)
+        compose.onNodeWithTag("lock_notifications").assertDoesNotExist()
+        val full = compose.onNodeWithTag("lock_clock").fetchSemanticsNode().boundsInRoot
+        setTallClock(true)
+        val stack = compose.onNodeWithTag("lock_notifications").assertIsDisplayed()
+        val fitted = compose.onNodeWithTag("lock_clock").fetchSemanticsNode().boundsInRoot
+        assertTrue("A real notice reduces a stretched clock", fitted.height < full.height)
+        assertEquals("Clock shrinks from the bottom", full.top, fitted.top, 2f)
+        assertTrue("Notices clear the clock", stack.fetchSemanticsNode().boundsInRoot.top >= fitted.bottom)
+        stack.onChildren().onFirst().performClick()
         awaitSystemAuth()
         android.os.SystemClock.sleep(10_500)
         assertTrue("Waiting at the native PIN screen must not authenticate", keyguard.isDeviceLocked)

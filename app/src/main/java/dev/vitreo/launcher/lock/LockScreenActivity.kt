@@ -13,7 +13,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
@@ -139,7 +138,7 @@ class LockScreenActivity : ComponentActivity() {
         setContent {
             val current by LockScreenRuntime.appearance.collectAsState()
             BackHandler { showNativeLock() }
-            var previewHint by rememberSaveable { mutableStateOf(false) }
+            var previewHint by remember { mutableStateOf(false) }
             val shown = previewAppearance ?: current
             DisposableEffect(shown.homeStatusBar) {
                 WindowCompat.getInsetsController(window, window.decorView).apply {

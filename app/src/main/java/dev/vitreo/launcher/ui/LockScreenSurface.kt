@@ -7,6 +7,7 @@ import android.os.PowerManager
 import android.text.format.DateFormat
 import androidx.compose.animation.core.*
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.text.BasicText
@@ -158,10 +159,11 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
     var depthRoot by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var depthClock by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var clockRestBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
-    val arrival = remember { Animatable(0f) }
+    val arrival = remember { Animatable(if (interactive && appearance.reducedEffects) 1f else 0f) }
     LaunchedEffect(interactive, resumed, home.reducedEffects, saving) {
         if (!interactive) arrival.snapTo(0f)
-        else if (!resumed || appearance.reducedEffects) arrival.snapTo(1f)
+        else if (appearance.reducedEffects) arrival.snapTo(1f)
+        else if (!resumed) return@LaunchedEffect
         else arrival.animateTo(1f, spring(dampingRatio = 1f, stiffness = 300f))
     }
     val drag = remember { mutableFloatStateOf(0f) }
@@ -175,12 +177,15 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
     }
     var dragSettle by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
-    fun settle() {
+    fun settle(releaseVelocity: Float = 0f) {
         dragSettle?.cancel()
         dragSettle = scope.launch {
-            animate(drag.floatValue, 0f, animationSpec =
+            val start = drag.floatValue
+            // A critically damped spring cannot cross zero when v >= -sqrt(k) * x.
+            val speed = releaseVelocity.coerceIn(-20f * start, 650f)
+            animate(start, 0f, initialVelocity = speed, animationSpec =
                 if (appearance.reducedEffects) tween(0) else spring(dampingRatio = 1f, stiffness = 500f)
-            ) { value, _ -> drag.floatValue = value }
+            ) { value, _ -> drag.floatValue = value.coerceIn(0f, LockScreenGesture.MAX_DRAG_DP) }
         }
     }
     LaunchedEffect(interactive, resumed, busy, message) {
@@ -219,13 +224,14 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
             },
             onDragCancel = { settle() },
             onDragEnd = {
-                if (LockScreenGesture.commits(distance, -velocity.calculateVelocity().y / metrics.density)) {
+                val speed = -velocity.calculateVelocity().y / metrics.density
+                if (LockScreenGesture.commits(distance, speed)) {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     // Keep the swipe transform throughout the credential transition.
                     // A preview has no authentication callback to restore it.
                     onCurrentUnlock()
-                    if (preview) settle()
-                } else settle()
+                    if (preview) settle(speed)
+                } else settle(speed.takeIf { it.isFinite() } ?: 0f)
             })
     }
     val controller = remember(context) { ControlCenterController(context) }
@@ -243,6 +249,16 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
     }
     val bridge by lockNotices.collectAsState(initial = dev.vitreo.launcher.data.BridgeState())
     val notices = remember(bridge.notices) { dev.vitreo.launcher.data.lockNotices(bridge.notices) }
+    val hasNotices = bridge.access && bridge.connected && notices.isNotEmpty()
+    val visibleRows = when {
+        !hasNotices || onEditClock != null -> 0
+        options.showNotifications -> minOf(2, notices.size)
+        options.notificationCount -> 1
+        else -> 0
+    }
+    val cardRows = animateFloatAsState(visibleRows.toFloat(),
+        if (appearance.reducedEffects) snap() else spring(dampingRatio = 1f, stiffness = 330f),
+        label = "Lock clock notification space")
     val alarm = remember(now / 60_000) { context.getSystemService(AlarmManager::class.java).nextAlarmClock?.triggerTime }
     var localMessage by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(message) { localMessage = message }
@@ -270,12 +286,17 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().then(unlockGesture).testTag("lock_swipe").padding(horizontal = 22.dp)) {
                       val lockContentHeight = maxHeight
                       val tall = !cyber && options.clockHeight > 1.05f
-                      var clockPixels by remember { mutableIntStateOf(0) }
-                      var accessoryPixels by remember { mutableIntStateOf(0) }
-                      val availableGap = with(metrics) { (maxHeight.toPx() - clockPixels - accessoryPixels).coerceAtLeast(0f).toDp() }
-                      val accessoryGap by animateDpAsState(if ((options.widgetPlacement == 2 || options.widgetPlacement == 0 && tall) && clockPixels > 0 && accessoryPixels > 0) availableGap else 0.dp,
-                          if (appearance.reducedEffects) tween(0) else tween(240), label = "Lock accessories position")
-                      Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState(), enabled = onEditClock != null).heightIn(min = maxHeight).graphicsLayer {
+                      val editing = onEditClock != null
+                      val bottomWidgets = options.widgetPlacement == 2 || options.widgetPlacement == 0 && tall
+                      val widgetRoom = if (editing || !(options.showAlarm || options.showBattery)) 0.dp
+                          else if (cyber) 76.dp else 70.dp
+                      val clockLimit = (lockContentHeight - 56.dp - widgetRoom -
+                          (if (editing) 0.dp else if (cyber) 58.dp else 16.dp)).coerceAtLeast(76.dp)
+                      // Only the editor scrolls the entire column. On the lock screen
+                      // the card list receives exactly the space left by the clock.
+                      val contentArea = if (editing) Modifier.verticalScroll(rememberScrollState()).heightIn(min = maxHeight)
+                          else Modifier.fillMaxHeight()
+                      Column(Modifier.fillMaxWidth().then(contentArea).graphicsLayer {
                           val p = progress.value
                           alpha = arrival.value * (1f - .78f * p)
                           if (!appearance.reducedEffects) {
@@ -286,7 +307,7 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
                           }
                       },
                           horizontalAlignment = Alignment.CenterHorizontally) {
-                       Column(Modifier.onSizeChanged { clockPixels = it.height }, horizontalAlignment = Alignment.CenterHorizontally) {
+                       Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Spacer(Modifier.height(LockScreenGesture.TOP_GAP_DP.dp))
                         if (options.showDate) Text(SimpleDateFormat(if (cyber) "EEEE, MMMM d" else "EEE MMM d", Locale.ENGLISH).format(Date(now)),
                             color = Color(options.clockColor), fontSize = 19.sp, fontWeight = FontWeight.Medium,
@@ -300,18 +321,17 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
                                     .clickable(onClickLabel = "Edit clock font and color", onClick = onEditClock)
                                     .testTag("lock_edit_clock") else Modifier)
                                 .padding(bottom = if (canStretch) 12.dp else 0.dp)
-                                .heightIn(max = (lockContentHeight - 56.dp).coerceAtLeast(92.dp))
+                                .heightIn(max = clockLimit)
                                 .padding(vertical = 2.dp).onGloballyPositioned {
                                 depthClock = it
                                 depthRoot?.takeIf { root -> root.isAttached }?.let { root -> clockRestBounds = root.localBoundingBoxOf(it, clipBounds = false) }
-                            })
+                            }, notificationRows = cardRows)
                             if (canStretch) {
                                 ClockResizeHandle(options.clockHeight, checkNotNull(onClockHeight), Modifier.align(Alignment.BottomEnd))
                             }
                         }
                        }
-                       Spacer(Modifier.height(accessoryGap))
-                       Column(Modifier.onSizeChanged { accessoryPixels = it.height }, horizontalAlignment = Alignment.CenterHorizontally) {
+                       if (bottomWidgets) Spacer(Modifier.weight(1f))
                         if (options.showBattery || options.showAlarm || onEditWidgets != null) {
                             Box(Modifier.fillMaxWidth().padding(top = 12.dp)
                                 .then(if (onEditWidgets != null) Modifier.border(1.dp, Color.White.copy(alpha = .45f), RoundedCornerShape(18.dp))
@@ -338,65 +358,70 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
                                 }
                             }
                         }
-                        Spacer(Modifier.height(28.dp))
-                        if (options.showNotifications && bridge.access && bridge.connected && notices.isNotEmpty()) {
-                            LockNotificationCards(notices, Modifier.heightIn(max = minOf(240.dp,
-                                (lockContentHeight - with(metrics) { clockPixels.toDp() } - 128.dp).coerceAtLeast(0.dp)))) {
+                        if (!bottomWidgets) Spacer(Modifier.weight(1f))
+                        Column(Modifier.fillMaxWidth().then(if (appearance.reducedEffects) Modifier else
+                            Modifier.animateContentSize(spring(dampingRatio = 1f, stiffness = 330f),
+                                alignment = Alignment.BottomCenter))) {
+                        if (visibleRows > 0) Spacer(Modifier.height(12.dp))
+                        if (options.showNotifications && hasNotices && !editing) {
+                            LockNotificationCards(notices, Modifier.heightIn(max = 260.dp)) {
                                 if (!preview) onNotification(it) else localMessage = "Unlock to view notifications."
                             }
-                        } else if (options.notificationCount && bridge.access && bridge.connected && notices.isNotEmpty()) {
+                        } else if (options.notificationCount && hasNotices && !editing) {
                             GlassPanel(Modifier.fillMaxWidth().testTag("lock_notifications"), radius = 24f, tint = .22f) {
                                 Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                                     LauncherSymbol(Icons.Outlined.NotificationsNone, null, tint = Color.White)
                                     Column(Modifier.padding(start = 12.dp)) {
-                                        Text(if (notices.size == 1) "1 notification" else "${notices.size} notifications", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                        Text(if (notices.size == 1 && notices.first().count == 1) "1 notification" else "${notices.sumOf { it.count }} notifications", color = Color.White, fontWeight = FontWeight.SemiBold)
                                         Text("Unlock to view", color = Color.White.copy(alpha = .7f), fontSize = 13.sp)
                                     }
                                 }
                             }
                         }
+                        }
                         if (cyber) Text("IDENTITY VERIFICATION // ANDROID", color = palette.cyan.copy(alpha = .7f),
                             fontFamily = CyberFont, fontSize = 12.sp, modifier = Modifier.padding(top = 22.dp))
-                       }
                       }
                     }
                     if (onEditClock != null) Spacer(Modifier.height(96.dp)) else {
-                    Column(controlsMotion.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (systemHandoff != null) {
-                            val fingerprint = remember(context) { context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_FINGERPRINT) }
-                            TextButton(onClick = systemHandoff, enabled = !busy,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp).then(unlockGesture).testTag("lock_system_unlock")) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Icon(if (fingerprint) Icons.Outlined.Fingerprint else Icons.Outlined.Lock, null,
-                                        Modifier.size(36.dp), tint = if (cyber) palette.cyan else Color.White)
-                                    Text("Tap or swipe up for system unlock", color = Color.White, fontSize = 13.sp)
-                                }
-                            }
-                        } else {
-                            Icon(Icons.Outlined.KeyboardArrowUp, null, tint = Color.White.copy(alpha = .75f), modifier = Modifier.size(22.dp))
-                            Text(if (cyber) "SWIPE ABOVE // AUTHENTICATE" else "Swipe up in the clock area", color = Color.White.copy(alpha = .8f), fontSize = 13.sp)
-                        }
-                    }
                     val notice = localMessage
                     if (notice != null) Text(notice, color = Color.White, fontSize = 13.sp,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp).testTag("lock_message"))
-                    Row(controlsMotion.fillMaxWidth().padding(horizontal = 22.dp).testTag("lock_shortcuts"), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Row(controlsMotion.fillMaxWidth().padding(horizontal = 26.dp, vertical = 10.dp).testTag("lock_shortcuts"), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         if (options.showFlashlight) LockShortcut(if (device.torchOn) Icons.Outlined.FlashlightOff else Icons.Outlined.FlashlightOn,
                             if (device.torchOn) "Turn flashlight off" else "Turn flashlight on", "lock_flashlight", active = device.torchOn) {
                             if (preview) localMessage = "Flashlight is available on the real lock screen."
                             else if (!controller.toggleTorch()) localMessage = "Flashlight is unavailable."
                         }
                         else Spacer(Modifier.size(54.dp))
-                        TextButton(onClick = onEmergency, modifier = Modifier.weight(1f).padding(horizontal = 6.dp)) { Text(if (preview) "Emergency preview" else "System / Emergency", color = Color.White.copy(alpha = .85f), fontSize = 13.sp) }
+                        Column(Modifier.weight(1f).then(unlockGesture), horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (systemHandoff != null) {
+                                val fingerprint = remember(context) { context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_FINGERPRINT) }
+                                IconButton(onClick = systemHandoff, enabled = !busy,
+                                    modifier = Modifier.size(60.dp).testTag("lock_system_unlock")) {
+                                    Icon(if (fingerprint) Icons.Outlined.Fingerprint else Icons.Outlined.Lock,
+                                        "Use system unlock", Modifier.size(38.dp), tint = if (cyber) palette.cyan else Color.White)
+                                }
+                            } else {
+                                Icon(Icons.Outlined.KeyboardArrowUp, null, tint = Color.White.copy(alpha = .8f), modifier = Modifier.size(22.dp))
+                                Text(if (cyber) "SWIPE UP // AUTHENTICATE" else "Swipe up to unlock",
+                                    color = Color.White.copy(alpha = .9f), fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            }
+                        }
                         if (options.showCamera) LockShortcut(Icons.Outlined.PhotoCamera, "Secure camera", "lock_camera", onClick = onCamera)
                         else Spacer(Modifier.size(54.dp))
                     }
-                    Column(controlsMotion.fillMaxWidth().padding(horizontal = 22.dp).padding(top = 8.dp, bottom = 14.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally) {
-                        TextButton(onClick = onUnlock, enabled = !busy, modifier = Modifier.testTag("lock_unlock")) {
-                            Text(if (busy) "Continue on Android…" else "Use PIN or password", color = Color.White, fontSize = 14.sp)
+                    Row(controlsMotion.fillMaxWidth().padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = onEmergency, modifier = Modifier.weight(1f)) {
+                            Text(if (preview) "Emergency preview" else "System / Emergency", color = Color.White.copy(alpha = .85f), fontSize = 13.sp)
+                        }
+                        TextButton(onClick = onUnlock, enabled = !busy, modifier = Modifier.weight(1f).testTag("lock_unlock")) {
+                            Text(if (busy) "Continue on Android…" else "Use PIN or password", color = Color.White, fontSize = 13.sp)
                         }
                     }
+                    if (!cyber) Box(controlsMotion.padding(bottom = 8.dp).size(126.dp, 5.dp)
+                        .background(Color.White.copy(alpha = .86f), CircleShape))
                     }
                 }
                 if (options.depthEffect) foreground?.let { image ->
@@ -455,7 +480,7 @@ private fun ClockResizeHandle(height: Float, onHeight: (Float) -> Unit, modifier
 }
 
 @Composable
-internal fun LockClock(now: Long, a: Appearance, modifier: Modifier) {
+internal fun LockClock(now: Long, a: Appearance, modifier: Modifier, notificationRows: State<Float>? = null) {
     val options = a.lockScreen.presentation(a)
     val cyber = a.themePreset == 1
     val locale = Locale.getDefault()
@@ -491,13 +516,16 @@ internal fun LockClock(now: Long, a: Appearance, modifier: Modifier) {
         // Scale one composed layer, so the glyph fill and its glass rim share geometry.
         Box(Modifier.fillMaxWidth()
             .layout { measurable, constraints ->
-                val child = measurable.measure(constraints)
+                // Measure the entire glyph before fitting short screens or large text.
+                val child = measurable.measure(constraints.copy(maxHeight = Constraints.Infinity))
                 val stretch = if (cyber) 1f else options.clockHeight
                 val maxHeight = constraints.constrainHeight((child.height * 2.4f).roundToInt())
                 // Allocate the whole drag range to the height that actually fits.
                 // A capped preview must still respond when shrinking from maximum.
                 val fraction = (stretch - 1f) / 1.4f
-                val height = (child.height + (maxHeight - child.height) * fraction).roundToInt()
+                val preferred = constraints.constrainHeight((child.height + (maxHeight - child.height) * fraction).roundToInt())
+                val height = LockScreenGesture.clockHeightPx(child.height, preferred, constraints.maxHeight,
+                    notificationRows?.value ?: 0f, this.density)
                 val fittedStretch = if (child.height > 0) height.toFloat() / child.height else 1f
                 layout(child.width, height) { child.placeRelativeWithLayer(0, (height - child.height) / 2) { scaleY = fittedStretch } }
             }.testTag("lock_clock_frame")) {
@@ -558,12 +586,21 @@ private fun LockShortcut(icon: androidx.compose.ui.graphics.vector.ImageVector, 
     val click = { view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM); onClick() }
     val interactions = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
-    val scale = animateFloatAsState(if (pressed && !LocalGlass.current.appearance.reducedEffects) .90f else 1f,
-        LauncherMotion.iconPress(), label = "Lock shortcut press")
-    if (!LocalCyber.current) {
-        IconButton(onClick = click, interactionSource = interactions, modifier = Modifier.size(54.dp).graphicsLayer { scaleX = scale.value; scaleY = scale.value }.clip(CircleShape)
-            .background(if (active) Color.White else Color.Black.copy(alpha = .25f)).border(.7.dp, Color.White.copy(alpha = .24f), CircleShape).testTag(tag)) {
-            Icon(if (tag == "lock_camera") StatusSymbols.camera else StatusSymbols.flashlight, label, Modifier.size(25.dp), tint = if (active) Color.Black else Color.White)
+    val reduced = LocalGlass.current.appearance.reducedEffects
+    val cyber = LocalCyber.current
+    val scale = animateFloatAsState(if (pressed && !reduced) (if (cyber) .90f else 1.10f) else 1f,
+        if (reduced) snap() else spring(dampingRatio = .76f, stiffness = 640f), label = "Lock shortcut press")
+    if (!cyber) {
+        val fill by animateColorAsState(if (active) Color.White else Color.Black.copy(alpha = .21f),
+            if (reduced) snap() else tween(150), label = "Lock shortcut fill")
+        val ink by animateColorAsState(if (active) Color.Black else Color.White,
+            if (reduced) snap() else tween(150), label = "Lock shortcut ink")
+        GlassPanel(Modifier.size(54.dp).graphicsLayer { scaleX = scale.value; scaleY = scale.value },
+            radius = 27f, interactive = true, tint = .14f, contentColor = Color.White) {
+            IconButton(onClick = click, interactionSource = interactions, modifier = Modifier.fillMaxSize()
+                .clip(CircleShape).background(fill).testTag(tag)) {
+                Icon(if (tag == "lock_camera") StatusSymbols.camera else StatusSymbols.flashlight, label, Modifier.size(25.dp), tint = ink)
+            }
         }
         return
     }

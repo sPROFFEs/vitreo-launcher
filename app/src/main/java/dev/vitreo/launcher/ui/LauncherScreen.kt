@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.*
@@ -144,6 +145,7 @@ fun LauncherScreen(model: LauncherViewModel, homeSerial: Int, appReturnSerial: I
     var launching by remember { mutableStateOf(false) }
     var launchOrigin by remember { mutableStateOf<String?>(null) }
     val departure = remember { Animatable(0f) }
+    val panelReleaseVelocity = remember { mutableFloatStateOf(0f) }
     val panelOpeningProgress = remember { mutableStateOf<Float?>(null) }
     var panelBackdrop by remember { mutableStateOf(false) }
     val surfaceProgress = remember { mutableFloatStateOf(0f) }
@@ -753,6 +755,7 @@ fun LauncherScreen(model: LauncherViewModel, homeSerial: Int, appReturnSerial: I
                         change.consume()
                         if (!pulling) {
                             pulling = true
+                            panelReleaseVelocity.floatValue = 0f
                             panelOpeningProgress.value = 0f
                             sheet = if (panel == HomePanel.Controls) Sheet.Controls else Sheet.Notifications
                         }
@@ -767,6 +770,8 @@ fun LauncherScreen(model: LauncherViewModel, homeSerial: Int, appReturnSerial: I
                     val velocity = if (released) tracker.calculateVelocity().y / density.density else 0f
                     if (!released || !shouldOpenHomePanel(distanceY / density.density, velocity)) sheet = null
                     else haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    panelReleaseVelocity.floatValue = (velocity * density.density /
+                        (size.height * .34f).coerceAtLeast(1f)).coerceIn(-7f, 7f)
                     panelOpeningProgress.value = null
                 }
             }
@@ -857,9 +862,9 @@ fun LauncherScreen(model: LauncherViewModel, homeSerial: Int, appReturnSerial: I
                     else HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = drag == null && widgetDrag == null && !modalPresent && !launching,
                         flingBehavior = PagerDefaults.flingBehavior(pager, snapAnimationSpec = if (appearance.reducedEffects) tween(0) else spring(dampingRatio = 1f, stiffness = 650f)),
                         key = { page -> when (page) { 0 -> "today"; homePages + 1 -> "library"; else -> "home:$page" } },
-                        beyondViewportPageCount = 1) { page ->
-                        // Keep adjacent pages warm without exposing their controls to
-                        // accessibility while another page owns the viewport.
+                        // In keyboard mode Compose can move focus to a preloaded
+                        // Today button and scroll back immediately after a HOME intent.
+                        beyondViewportPageCount = if (LocalInputModeManager.current.inputMode == InputMode.Keyboard) 0 else 1) { page ->
                         Box(Modifier.fillMaxSize().then(if (page != pager.currentPage) Modifier.clearAndSetSemantics {} else Modifier)) {
                         when (page) {
                             0 -> TodayPage(widgets, suggestions, apps, ui.layout.appearance, model::appearance,
@@ -1022,7 +1027,7 @@ fun LauncherScreen(model: LauncherViewModel, homeSerial: Int, appReturnSerial: I
                     Sheet.Notifications -> SurfaceKind.Notifications
                     else -> SurfaceKind.Page
                 }
-            }, origin = folderAnchor, onClose = ::closeSurface, progressChanged = { surfaceProgress.floatValue = it }, forward = navigatingForward, openingState = panelOpeningProgress) { current ->
+            }, origin = folderAnchor, onClose = ::closeSurface, progressChanged = { surfaceProgress.floatValue = it }, forward = navigatingForward, openingState = panelOpeningProgress, openingVelocity = panelReleaseVelocity) { current ->
                 Box(Modifier.fillMaxSize().then(if (actionTarget != null || choiceSheet != null) Modifier.clearAndSetSemantics {} else Modifier)
                     .graphicsLayer {
                         val r = if (appearance.reducedEffects) 0f else menuBlur.value * 9.dp.toPx()

@@ -230,6 +230,7 @@ class LauncherSmokeTest {
                 compose.waitUntil(15_000) { compose.onAllNodesWithTag("lock_screen").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
                 compose.waitUntil(15_000) { compose.onAllNodesWithTag("lock_wallpaper").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
                 compose.onNodeWithTag("lock_clock").assertIsDisplayed()
+                compose.onNodeWithTag("lock_message").assertDoesNotExist()
                 val header = compose.onNodeWithTag("lock_header").fetchSemanticsNode().boundsInRoot
                 val status = compose.onNodeWithTag("lock_status_icons").fetchSemanticsNode().boundsInRoot
                 val lock = compose.onNodeWithTag("lock_glyph", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
