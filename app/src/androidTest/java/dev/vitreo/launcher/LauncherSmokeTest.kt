@@ -117,12 +117,12 @@ class LauncherSmokeTest {
             }
         }
     }
-    private fun captureEvidence(name: String, dialogTag: String? = null) {
+    private fun captureEvidence(name: String, fullScreenTag: String? = null) {
         compose.waitForIdle()
         // PixelCopy waits for the current Compose frame. A raw UiAutomation
         // screenshot can still contain the previous size/theme after semantics update.
-        val screenshot = if (dialogTag == null) compose.onRoot().captureToImage().asAndroidBitmap() else {
-            compose.onNodeWithTag(dialogTag).assertIsDisplayed()
+        val screenshot = if (fullScreenTag == null) compose.onRoot().captureToImage().asAndroidBitmap() else {
+            compose.onNodeWithTag(fullScreenTag).assertIsDisplayed()
             // Dialog and IME are separate windows; PixelCopy of the activity misses both.
             val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
             automation.waitForIdle(200, 5_000)
@@ -685,7 +685,7 @@ class LauncherSmokeTest {
             compose.onNodeWithTag("control_search").performTextInput("nfc")
             compose.onNodeWithTag("control_option:nfc").assertExists()
             compose.onNodeWithTag("control_option:timer").assertDoesNotExist()
-            captureEvidence("control-picker", dialogTag = "control_picker")
+            captureEvidence("control-picker", fullScreenTag = "control_picker")
             compose.onNodeWithText("Done").performClick()
             compose.waitForIdle()
             captureEvidence("control-center-edit")
@@ -945,7 +945,7 @@ class LauncherSmokeTest {
                         .split(',').mapNotNull(String::toIntOrNull).any { it !in before }
                 }
             } catch (failure: Throwable) {
-                runCatching { captureEvidence("widget-add-failure", dialogTag = "widget_catalog") }
+                runCatching { captureEvidence("widget-add-failure", fullScreenTag = "widget_catalog") }
                 throw failure
             }
             id = WidgetController(context).ids.first { it !in before }
@@ -1593,7 +1593,8 @@ class LauncherSmokeTest {
         }
         compose.onNodeWithText("App Library").performClick()
         compose.onNodeWithTag("alphabetical_apps").assertIsDisplayed()
-        captureEvidence("alphabetical-library")
+        // Search opens the IME in a separate window. Capture both after the transition.
+        captureEvidence("alphabetical-library", fullScreenTag = "alphabetical_apps")
         val model = ViewModelProvider(compose.activity)[LauncherViewModel::class.java]
         val app = model.ui.value.apps.first { it.packageName == "com.android.settings" }
         compose.onNodeWithTag("search_field").performTextInput(app.label)
