@@ -1,5 +1,12 @@
 # Cambios
 
+## 1.0.3
+
+- El reloj, los widgets y los controles conservan su luminosidad al deslizar
+  para desbloquear. El fondo respeta la oscuridad elegida en los ajustes.
+- Si Android interrumpe la animación de encendido para pedir la huella o el
+  PIN, la pantalla de bloqueo ya no se queda a medio iluminar.
+
 ## 1.0.2
 
 - El reloj alargado de la pantalla de bloqueo deja espacio a las notificaciones

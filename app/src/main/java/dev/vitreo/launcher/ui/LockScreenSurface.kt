@@ -136,8 +136,6 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
     }
     val frame = backdrop?.frame
     val background = backdrop?.bitmap
-    val wallpaperAlpha = animateFloatAsState(if (background == null) 0f else 1f,
-        tween(if (appearance.reducedEffects) 0 else 150), label = "lockWallpaper")
     val depthMask by key(options.depthEffect, frame) {
         produceState<android.graphics.Bitmap?>(null) {
             val source = frame?.sharp
@@ -159,21 +157,24 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
     var depthRoot by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var depthClock by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var clockRestBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
-    val arrival = remember { Animatable(if (interactive && appearance.reducedEffects) 1f else 0f) }
-    LaunchedEffect(interactive, resumed, home.reducedEffects, saving) {
-        if (!interactive) arrival.snapTo(0f)
-        else if (appearance.reducedEffects) arrival.snapTo(1f)
-        else if (!resumed) return@LaunchedEffect
-        else arrival.animateTo(1f, spring(dampingRatio = 1f, stiffness = 300f))
+    // Keyguard may pause us and retain any frame. Let Android own the fade.
+    // Wake only moves the layers, so even the first frame is fully readable.
+    val arrival = remember { Animatable(0f) }
+    LaunchedEffect(interactive, resumed, appearance.reducedEffects) {
+        when {
+            !interactive -> arrival.snapTo(0f)
+            !resumed || appearance.reducedEffects -> arrival.snapTo(1f)
+            else -> arrival.animateTo(1f, spring(dampingRatio = 1f, stiffness = 300f))
+        }
     }
     val drag = remember { mutableFloatStateOf(0f) }
     val progress = remember { derivedStateOf { LockScreenGesture.progress(drag.floatValue) } }
     fun wallpaperScale() = if (appearance.reducedEffects) 1f else
         1f + progress.value * .042f + (1f - arrival.value) * .025f
     val controlsMotion = Modifier.graphicsLayer {
-        val p = progress.value
-        alpha = arrival.value * (1f - p * .82f)
-        if (!appearance.reducedEffects) translationY = -8.dp.toPx() * p
+        if (!appearance.reducedEffects) {
+            translationY = ((1f - arrival.value) * 10f - progress.value * 8f) * density
+        }
     }
     var dragSettle by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
@@ -270,13 +271,12 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
             }.testTag("lock_screen")) {
                 background?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize().graphicsLayer {
                     scaleX = wallpaperScale(); scaleY = scaleX
-                    alpha = arrival.value * wallpaperAlpha.value
                 }.testTag("lock_wallpaper"), contentScale = ContentScale.Crop) }
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .40f), Color.Transparent, Color.Black.copy(alpha = .42f)))))
                 if (cyber && options.immersive && active && !appearance.reducedEffects) CyberAmbient()
                 Column(Modifier.fillMaxSize().windowInsetsPadding(if (appearance.homeStatusBar) WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom) else WindowInsets.safeDrawing), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (editorHeader != null) editorHeader()
-                    else if (appearance.homeStatusBar) LockScreenStatusBar(preview, onSystemLock, Modifier.graphicsLayer { alpha = arrival.value })
+                    else if (appearance.homeStatusBar) LockScreenStatusBar(preview, onSystemLock)
                     else Box(Modifier.fillMaxWidth().height(32.dp).testTag("lock_header"), contentAlignment = Alignment.Center) {
                         if (preview) TextButton(onClick = onSystemLock, modifier = Modifier.testTag("lock_close")) { Text("Close preview", color = Color.White) }
                         else IconButton(onClick = onSystemLock, modifier = Modifier.size(44.dp, 32.dp).testTag("lock_close")) {
@@ -298,7 +298,6 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
                           else Modifier.fillMaxHeight()
                       Column(Modifier.fillMaxWidth().then(contentArea).graphicsLayer {
                           val p = progress.value
-                          alpha = arrival.value * (1f - .78f * p)
                           if (!appearance.reducedEffects) {
                               transformOrigin = TransformOrigin(.5f, 0f)
                               translationY = ((1f - arrival.value) * 16f - LockScreenGesture.liftDp(p)) * density
@@ -427,7 +426,7 @@ fun LockScreenSurface(home: Appearance, preview: Boolean, busy: Boolean, message
                 if (options.depthEffect) foreground?.let { image ->
                     LockDepthLayer(image, depthClock, depthRoot, clockRestBounds,
                         scale = { wallpaperScale() },
-                        opacity = { arrival.value * wallpaperAlpha.value * (1f - progress.value) },
+                        opacity = { if (appearance.reducedEffects) 1f else 1f - progress.value },
                         modifier = Modifier.matchParentSize().testTag("lock_depth_layer"))
                 }
             }

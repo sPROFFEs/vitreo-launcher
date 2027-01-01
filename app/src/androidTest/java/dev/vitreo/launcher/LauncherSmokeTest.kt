@@ -258,6 +258,26 @@ class LauncherSmokeTest {
                     }
                     try {
                         val held = clock.fetchSemanticsNode().boundsInRoot
+                        val swiped = compose.onNodeWithTag("lock_screen").captureToImage().asAndroidBitmap()
+                        File(directory, "lock-swipe.png").outputStream().use {
+                            assertTrue(swiped.compress(Bitmap.CompressFormat.PNG, 100, it))
+                        }
+                        // Compare bright strokes inside the time, excluding status icons and date.
+                        fun peak(bitmap: Bitmap, bounds: androidx.compose.ui.geometry.Rect): Int {
+                            var brightest = 0
+                            for (y in bounds.top.toInt() until bounds.bottom.toInt() step 4) {
+                                for (x in bounds.left.toInt() until bounds.right.toInt() step 4) {
+                                    val pixel = bitmap.getPixel(x, y)
+                                    brightest = maxOf(brightest, minOf(AndroidColor.red(pixel),
+                                        AndroidColor.green(pixel), AndroidColor.blue(pixel)))
+                                }
+                            }
+                            return brightest
+                        }
+                        val before = peak(image, rest)
+                        val during = peak(swiped, held)
+                        android.util.Log.i("VitreoLockTest", "Clock stroke peak at rest=$before, swiping=$during")
+                        assertTrue("Clock dimmed during handoff ($before to $during)", during >= before * .85f)
                         assertTrue("Clock follows the swipe", held.top < rest.top)
                         assertTrue("Full clock remains below the header during handoff",
                             held.top > area.top && held.height >= rest.height * .94f)
